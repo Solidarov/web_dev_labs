@@ -1,5 +1,6 @@
 require('dotenv/config');
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
+process.env.REDIS_URL = process.env.TEST_REDIS_URL || 'redis://localhost:6380';
 process.env.JWT_SECRET ??= 'test-secret';
 // Uploads go to a temp dir, and a tiny size limit makes the 413 case cheap to test
 process.env.UPLOAD_DIR = require('node:path').join(
@@ -26,8 +27,9 @@ const { authenticate, authorize, signAccessToken } = require('../src/utils/auth'
 const { limiter } = require('../src/utils/rateLimit');
 const eventBus = require('../src/utils/eventBus');
 const { sendResetEmail } = require('../src/utils/mailer');
+const redis = require('../src/utils/redis');
 
-after(() => prisma.$disconnect());
+after(() => Promise.all([prisma.$disconnect(), redis.quit()]));
 
 const unique = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
@@ -677,4 +679,10 @@ test('GET /docs.json has examples and the shared Error schema on every operation
         } else if (json) assert.ok(json.example, `${code} example: ${where}`);
       }
     }
+});
+
+test('redis client stores and reads a value', async () => {
+  const key = `test:${unique()}`;
+  await redis.set(key, 'ok', 'EX', 60);
+  assert.strictEqual(await redis.get(key), 'ok');
 });
