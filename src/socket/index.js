@@ -5,6 +5,7 @@ const redis = require('../utils/redis');
 const { verifyAccessToken } = require('../utils/auth');
 const eventBus = require('../utils/eventBus');
 const { onEntityChanged, sync } = require('./events');
+const { trackPresence } = require('./presence');
 
 const limit = Number(process.env.WS_RATE_LIMIT) || 30;
 const windowMs = Number(process.env.WS_RATE_WINDOW_MS) || 10000;
@@ -79,6 +80,7 @@ const initSocket = (httpServer) => {
     socket.on('room:join', roomHandler(socket, 'join'));
     socket.on('room:leave', roomHandler(socket, 'leave'));
     socket.on('events:sync', sync(socket));
+    trackPresence(io, socket);
   });
 
   return io;

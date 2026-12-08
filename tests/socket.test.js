@@ -257,3 +257,45 @@ test('events:sync rejects an invalid since', async () => {
       error: 'Invalid since',
     });
 });
+
+// Collects this user's presence events as seen by `socket`
+const presenceOf = (socket, userId) => {
+  const seen = [];
+  socket.on('presence', (p) => p.userId === userId && seen.push(p.online));
+  return seen;
+};
+const tick = () => new Promise((resolve) => setTimeout(resolve, 200));
+
+test('presence: online on first socket, offline after the last one closes', async () => {
+  const observer = await connected();
+  const user = await makeUser();
+  const seen = presenceOf(observer.socket, user.id);
+  const open = async () => {
+    const socket = await client(signAccessToken(user));
+    await once(socket, 'connect');
+    return socket;
+  };
+
+  const first = await open();
+  await tick();
+  assert.deepStrictEqual(seen, [true]);
+
+  const second = await open();
+  first.disconnect();
+  await tick();
+  assert.deepStrictEqual(seen, [true], 'second tab and closing one of two are silent');
+
+  second.disconnect();
+  await tick();
+  assert.deepStrictEqual(seen, [true, false]);
+});
+
+test('presence:list returns online users only', async () => {
+  const online = await connected();
+  const gone = await connected();
+  gone.socket.disconnect();
+  await tick();
+  const { users } = await online.socket.emitWithAck('presence:list');
+  assert.ok(users.includes(online.user.id));
+  assert.ok(!users.includes(gone.user.id));
+});
