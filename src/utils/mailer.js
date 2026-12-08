@@ -1,5 +1,6 @@
 const nodemailer = require('nodemailer');
 const eventBus = require('./eventBus');
+const { handlers, enqueue } = require('./queue');
 
 const port = Number(process.env.SMTP_PORT) || 587;
 
@@ -27,8 +28,13 @@ const sendResetEmail = async ({ email, token }) => {
   return info;
 };
 
+handlers.resetEmail = sendResetEmail;
+
+// Sent by the worker with retries; the token stays in Redis only until the job completes
 eventBus.on('passwordResetRequested', (data) =>
-  sendResetEmail(data).catch((err) => console.error('Password reset email failed:', err.message)),
+  enqueue('resetEmail', data, { attempts: 3, backoff: { type: 'exponential', delay: 5000 } }).catch(
+    (err) => console.error('Password reset email not queued:', err.message),
+  ),
 );
 
 module.exports = { sendResetEmail };

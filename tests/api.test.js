@@ -28,8 +28,12 @@ const { limiter } = require('../src/utils/rateLimit');
 const eventBus = require('../src/utils/eventBus');
 const { sendResetEmail } = require('../src/utils/mailer');
 const redis = require('../src/utils/redis');
+const { closeQueue } = require('../src/utils/queue');
 
-after(() => Promise.all([prisma.$disconnect(), redis.quit()]));
+after(async () => {
+  await closeQueue();
+  await Promise.all([prisma.$disconnect(), redis.quit()]);
+});
 
 const unique = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 

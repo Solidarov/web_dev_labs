@@ -17,6 +17,7 @@ const prisma = require('../src/utils/prisma');
 const redis = require('../src/utils/redis');
 const { signAccessToken } = require('../src/utils/auth');
 const { initSocket } = require('../src/socket');
+const { closeQueue } = require('../src/utils/queue');
 
 const httpServer = createServer(app);
 const io = initSocket(httpServer);
@@ -26,6 +27,7 @@ const clients = [];
 after(async () => {
   clients.forEach((c) => c.close());
   await new Promise((resolve) => io.close(resolve));
+  await closeQueue();
   await Promise.all([prisma.$disconnect(), redis.quit()]);
 });
 
