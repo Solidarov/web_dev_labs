@@ -2,7 +2,9 @@ const { z } = require('zod');
 const prisma = require('./prisma');
 const eventBus = require('./eventBus');
 
-const changed = (model, action, data) => eventBus.emit('entityChanged', { model, action, data });
+// `by` is the acting user, so listeners can tell owners from admins
+const changed = (model, action, data, by) =>
+  eventBus.emit('entityChanged', { model, action, data, by });
 
 // filters: { queryParam: (value) => whereFragment }; a filter may throw a ZodError for bad input
 module.exports = (
@@ -14,7 +16,7 @@ module.exports = (
   create: async (req, res, next) => {
     try {
       const item = await prisma[model].create({ data: req.body, include });
-      changed(model, 'created', item);
+      changed(model, 'created', item, req.user?.id);
       res.status(201).json(item);
     } catch (err) {
       next(err);
@@ -74,7 +76,7 @@ module.exports = (
         data: req.body,
         include,
       });
-      changed(model, 'updated', item);
+      changed(model, 'updated', item, req.user?.id);
       res.json(item);
     } catch (err) {
       next(err);
@@ -83,7 +85,7 @@ module.exports = (
   remove: async (req, res, next) => {
     try {
       const item = await prisma[model].delete({ where: { id: req.params.id, ...scope(req) } });
-      changed(model, 'deleted', item);
+      changed(model, 'deleted', item, req.user?.id);
       res.status(204).end();
     } catch (err) {
       next(err);

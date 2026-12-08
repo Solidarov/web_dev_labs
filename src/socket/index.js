@@ -4,7 +4,7 @@ const { z } = require('zod');
 const redis = require('../utils/redis');
 const { verifyAccessToken } = require('../utils/auth');
 const eventBus = require('../utils/eventBus');
-const { onEntityChanged, sync } = require('./events');
+const { onEntityChanged, onNotification, sync } = require('./events');
 const { trackPresence } = require('./presence');
 
 const limit = Number(process.env.WS_RATE_LIMIT) || 30;
@@ -42,11 +42,14 @@ const initSocket = (httpServer) => {
     cors: { origin: process.env.CORS_ORIGIN },
     adapter: createAdapter(pub, sub),
   });
-  const entityListener = onEntityChanged(io);
-  eventBus.on('entityChanged', entityListener);
+  const listeners = Object.entries({
+    entityChanged: onEntityChanged(io),
+    notification: onNotification(io),
+  });
+  listeners.forEach(([event, listener]) => eventBus.on(event, listener));
   // io.close() closes the HTTP server; the adapter's Redis clients and listeners go with it
   httpServer.once('close', () => {
-    eventBus.off('entityChanged', entityListener);
+    listeners.forEach(([event, listener]) => eventBus.off(event, listener));
     Promise.all([pub.quit(), sub.quit()]).catch(() => {});
   });
 

@@ -54,12 +54,18 @@ model Booking {
   resource    Resource @relation(fields: [resourceId], references: [id])
 }
 
+// type: booking | security | system, priority: low | normal | high (enforced by Zod)
 model Notification {
-  id      String  @id @default(uuid()) @db.Uuid
-  userId  String  @db.Uuid
-  message String
-  read    Boolean @default(false)
-  user    User    @relation(fields: [userId], references: [id])
+  id        String   @id @default(uuid()) @db.Uuid
+  userId    String   @db.Uuid
+  message   String
+  type      String   @default("system")
+  priority  String   @default("normal")
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id])
+
+  @@index([userId, read, createdAt])
 }
 
 model AuthToken {

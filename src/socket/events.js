@@ -24,6 +24,9 @@ const onEntityChanged =
     publish(io, audience[model](data), `${model}:${action}`, data).catch(console.error);
   };
 
+const onNotification = (io) => (n) =>
+  publish(io, [`user:${n.userId}`], 'notification', n).catch(console.error);
+
 // Replays events with seq > since for the rooms the socket is in now
 const sync = (socket) => async (since, ack) => {
   const parsed = z.number().int().min(0).safeParse(since);
@@ -46,4 +49,4 @@ const sync = (socket) => async (since, ack) => {
   }
 };
 
-module.exports = { publish, onEntityChanged, sync };
+module.exports = { publish, onEntityChanged, onNotification, sync };

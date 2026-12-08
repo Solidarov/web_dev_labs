@@ -131,6 +131,15 @@ const examples = {
     categories: [category],
   },
   categories: category,
+  notifications: {
+    id: 'a9b8c7d6-e5f4-4a3b-9c2d-1e0f9a8b7c6d',
+    userId: ids.user,
+    message: 'Booking confirmed',
+    type: 'booking',
+    priority: 'normal',
+    read: false,
+    createdAt: '2026-11-10T12:00:00.000Z',
+  },
 };
 const tokens = {
   accessToken:
@@ -237,6 +246,16 @@ module.exports = (resources) => {
       }),
     };
   }
+
+  // POST /notifications is an admin batch send handled by the job queue, not a plain create
+  const batch = paths['/notifications'].post;
+  batch.summary = 'Send a notification to users or a role (admin only, queued)';
+  delete batch.responses[201];
+  delete batch.responses[409];
+  batch.responses[202] = ok('Accepted, the batch job is queued', {
+    message: 'Queued',
+    jobId: '42',
+  });
 
   const auth = (summary, schema, codes, secured) => ({
     tags: ['auth'],

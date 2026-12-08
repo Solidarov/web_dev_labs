@@ -101,6 +101,7 @@ exports.changePassword = async (req, res, next) => {
         data: { usedAt: new Date() },
       }),
     ]);
+    eventBus.emit('passwordChanged', user.id);
     res.json({ message: 'Password changed' });
   } catch (err) {
     next(err);
@@ -151,6 +152,7 @@ exports.resetPassword = async (req, res, next) => {
         data: { usedAt: new Date() },
       }),
     ]);
+    eventBus.emit('passwordChanged', token.userId);
     res.json({ message: 'Password has been reset' });
   } catch (err) {
     next(err);

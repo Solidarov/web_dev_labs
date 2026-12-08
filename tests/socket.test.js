@@ -15,7 +15,7 @@ const { io: connect } = require('socket.io-client');
 const app = require('../src/app');
 const prisma = require('../src/utils/prisma');
 const redis = require('../src/utils/redis');
-const { signAccessToken } = require('../src/utils/auth');
+const { signAccessToken, hashPassword } = require('../src/utils/auth');
 const { initSocket } = require('../src/socket');
 const { closeQueue } = require('../src/utils/queue');
 
@@ -300,4 +300,89 @@ test('presence:list returns online users only', async () => {
   const { users } = await online.socket.emitWithAck('presence:list');
   assert.ok(users.includes(online.user.id));
   assert.ok(!users.includes(gone.user.id));
+});
+
+// Waits until a stored event matches (publishing happens after the HTTP response)
+const storedEvent = async (where) => {
+  for (;;) {
+    const event = await prisma.event.findFirst({ where });
+    if (event) return event;
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+};
+
+test('creating a booking sends the owner a live booking notification', async () => {
+  const owner = await connected();
+  const resource = await makeResource();
+  const received = waitFor(owner.socket, 'notification', (n) => n.type === 'booking');
+  await book(owner.auth, resource.id).expect(201);
+  const { seq, data } = await received;
+  assert.strictEqual(typeof seq, 'number');
+  assert.strictEqual(data.userId, owner.user.id);
+  assert.strictEqual(data.message, 'Booking confirmed');
+  assert.strictEqual(data.priority, 'normal');
+});
+
+test('an admin cancelling a booking notifies the owner with high priority', async () => {
+  const owner = await connected();
+  const admin = await connected('admin');
+  const { body } = await book(owner.auth, (await makeResource()).id);
+  const received = waitFor(owner.socket, 'notification', (n) => n.priority === 'high');
+  await request(app).delete(`/bookings/${body.id}`).set('Authorization', admin.auth).expect(204);
+  const { data } = await received;
+  assert.strictEqual(data.type, 'booking');
+  assert.match(data.message, /cancelled by an administrator/);
+});
+
+test('owners changing their own booking get no high-priority notification', async () => {
+  const owner = await connected();
+  const { body } = await book(owner.auth, (await makeResource()).id);
+  const deleted = waitFor(owner.socket, 'booking:deleted', (d) => d.id === body.id);
+  await request(app).delete(`/bookings/${body.id}`).set('Authorization', owner.auth).expect(204);
+  await deleted;
+  await tick();
+  const high = await prisma.notification.count({
+    where: { userId: owner.user.id, priority: 'high' },
+  });
+  assert.strictEqual(high, 0);
+});
+
+test('changing the password sends a high-priority security notification', async () => {
+  const user = await prisma.user.create({
+    data: {
+      email: `ws-${unique()}@test.com`,
+      name: 'pw',
+      password: await hashPassword('password123'),
+    },
+  });
+  const socket = await client(signAccessToken(user));
+  await once(socket, 'connect');
+  const received = waitFor(socket, 'notification', (n) => n.type === 'security');
+  await request(app)
+    .patch('/auth/password')
+    .set('Authorization', `Bearer ${signAccessToken(user)}`)
+    .send({ currentPassword: 'password123', newPassword: 'newpassword1' })
+    .expect(200);
+  assert.strictEqual((await received).data.priority, 'high');
+});
+
+test('a notification missed while offline is returned by events:sync', async () => {
+  const owner = await connected();
+  const { _max } = await prisma.event.aggregate({ _max: { seq: true } });
+  const lastSeq = _max.seq ?? 0;
+  owner.socket.disconnect();
+
+  await book(owner.auth, (await makeResource()).id).expect(201);
+  await storedEvent({
+    name: 'notification',
+    seq: { gt: lastSeq },
+    rooms: { has: `user:${owner.user.id}` },
+  });
+
+  owner.socket.connect();
+  await once(owner.socket, 'connect');
+  const { events } = await owner.socket.emitWithAck('events:sync', lastSeq);
+  const missed = events.find((e) => e.name === 'notification');
+  assert.strictEqual(missed.data.userId, owner.user.id);
+  assert.strictEqual(missed.data.message, 'Booking confirmed');
 });

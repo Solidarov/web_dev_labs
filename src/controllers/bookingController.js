@@ -27,7 +27,12 @@ controller.create = async (req, res, next) => {
     const userId = (isAdmin(req) && req.body.userId) || req.user.id;
     const newBooking = await prisma.booking.create({ data: { ...req.body, userId } });
     eventBus.emit('bookingCreated', newBooking);
-    eventBus.emit('entityChanged', { model: 'booking', action: 'created', data: newBooking });
+    eventBus.emit('entityChanged', {
+      model: 'booking',
+      action: 'created',
+      data: newBooking,
+      by: req.user.id,
+    });
     res.status(201).json(newBooking);
   } catch (err) {
     next(err);

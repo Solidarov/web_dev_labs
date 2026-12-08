@@ -8,12 +8,14 @@ const resourceRoutes = require('./routes/resourceRoutes');
 const categoryRoutes = require('./routes/categoryRoutes');
 const authRoutes = require('./routes/authRoutes');
 const logRoutes = require('./routes/logRoutes');
+const notificationRoutes = require('./routes/notificationRoutes');
 const swaggerUi = require('swagger-ui-express');
 const buildSpec = require('./utils/openapi');
 const errorHandler = require('./utils/errorHandler');
 const { globalLimiter } = require('./utils/rateLimit');
 const actionLog = require('./utils/actionLog');
 require('./utils/mailer'); // registers the email listeners on eventBus
+require('./utils/notify'); // registers the notification triggers on eventBus
 
 const app = express();
 
@@ -27,6 +29,7 @@ const resources = {
   bookings: bookingRoutes,
   resources: resourceRoutes,
   categories: categoryRoutes,
+  notifications: notificationRoutes,
 };
 
 Object.entries(resources).forEach(([name, router]) => app.use(`/${name}`, router));

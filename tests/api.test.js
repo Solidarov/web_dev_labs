@@ -28,7 +28,7 @@ const { limiter } = require('../src/utils/rateLimit');
 const eventBus = require('../src/utils/eventBus');
 const { sendResetEmail } = require('../src/utils/mailer');
 const redis = require('../src/utils/redis');
-const { closeQueue } = require('../src/utils/queue');
+const { closeQueue, handlers } = require('../src/utils/queue');
 
 after(async () => {
   await closeQueue();
@@ -689,4 +689,104 @@ test('redis client stores and reads a value', async () => {
   const key = `test:${unique()}`;
   await redis.set(key, 'ok', 'EX', 60);
   assert.strictEqual(await redis.get(key), 'ok');
+});
+
+// Two notifications for `user` and one for someone else
+const makeNotifications = async (user) => {
+  const other = await makeUser();
+  const [mine, , foreign] = await prisma.notification.createManyAndReturn({
+    data: [
+      { userId: user.id, message: 'first', type: 'booking' },
+      { userId: user.id, message: 'second', priority: 'high' },
+      { userId: other.user.id, message: 'not yours' },
+    ],
+  });
+  return { mine, foreign };
+};
+
+test('GET /notifications lists only own notifications, with filters', async () => {
+  const { user, auth } = await makeUser();
+  await makeNotifications(user);
+  const res = await request(app).get('/notifications').set('Authorization', auth);
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual(res.body.data.map((n) => n.message).sort(), ['first', 'second']);
+  const high = await request(app).get('/notifications?priority=high').set('Authorization', auth);
+  assert.deepStrictEqual(
+    high.body.data.map((n) => n.message),
+    ['second'],
+  );
+  const bad = await request(app).get('/notifications?type=spam').set('Authorization', auth);
+  assert.strictEqual(bad.status, 400);
+  assert.strictEqual((await request(app).get('/notifications')).status, 401);
+});
+
+test('PATCH /notifications/:id marks own notification read; foreign is 404', async () => {
+  const { user, auth } = await makeUser();
+  const { mine, foreign } = await makeNotifications(user);
+  const patch = (id, body) =>
+    request(app).patch(`/notifications/${id}`).set('Authorization', auth).send(body);
+  const res = await patch(mine.id, { read: true });
+  assert.strictEqual(res.status, 200);
+  assert.strictEqual(res.body.read, true);
+  assert.strictEqual((await patch(mine.id, { read: 'yes' })).status, 400);
+  assert.strictEqual((await patch(foreign.id, { read: true })).status, 404);
+  const unread = await request(app).get('/notifications?read=false').set('Authorization', auth);
+  assert.deepStrictEqual(
+    unread.body.data.map((n) => n.message),
+    ['second'],
+  );
+});
+
+test('DELETE /notifications/:id deletes own notification; foreign is 404', async () => {
+  const { user, auth } = await makeUser();
+  const { mine, foreign } = await makeNotifications(user);
+  const del = (id) => request(app).delete(`/notifications/${id}`).set('Authorization', auth);
+  assert.strictEqual((await del(mine.id)).status, 204);
+  assert.strictEqual((await del(mine.id)).status, 404);
+  assert.strictEqual((await del(foreign.id)).status, 404);
+});
+
+test('POST /notifications is an admin-only, validated batch send', async () => {
+  const { auth: userAuth } = await makeUser();
+  const { auth } = await makeAdmin();
+  const target = await makeUser();
+  const post = (a, body) => request(app).post('/notifications').set('Authorization', a).send(body);
+  const body = { message: 'Hello', type: 'system', priority: 'low', userIds: [target.user.id] };
+
+  const forbidden = await post(userAuth, body);
+  assert.strictEqual(forbidden.status, 403);
+  assert.deepStrictEqual(forbidden.body, { error: 'Forbidden' });
+  assert.strictEqual((await post(auth, { message: 'Hello' })).status, 400);
+  assert.strictEqual((await post(auth, { ...body, role: 'user' })).status, 400);
+  assert.strictEqual((await post(auth, { ...body, priority: 'urgent' })).status, 400);
+
+  const res = await post(auth, body);
+  assert.strictEqual(res.status, 202);
+  assert.strictEqual(res.body.message, 'Queued');
+  assert.ok(res.body.jobId);
+});
+
+test('batchNotify job creates notifications for the given users only', async () => {
+  const a = await makeUser();
+  const b = await makeUser();
+  const missing = '00000000-0000-4000-8000-000000000000';
+  const result = await handlers.batchNotify({
+    message: 'Batch',
+    type: 'system',
+    priority: 'low',
+    userIds: [a.user.id, b.user.id, missing],
+  });
+  assert.deepStrictEqual(result, { sent: 2 });
+  const rows = await prisma.notification.findMany({
+    where: { userId: { in: [a.user.id, b.user.id] }, message: 'Batch' },
+  });
+  assert.strictEqual(rows.length, 2);
+  assert.ok(rows.every((n) => n.type === 'system' && n.priority === 'low'));
+});
+
+test('GET /docs.json documents the notifications batch send as 202', async () => {
+  const { paths } = (await request(app).get('/docs.json')).body;
+  const post = paths['/notifications'].post;
+  assert.ok(post.responses[202] && !post.responses[201]);
+  assert.ok(post.security);
 });
