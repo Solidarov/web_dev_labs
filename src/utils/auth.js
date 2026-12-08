@@ -30,12 +30,18 @@ const issueTokens = async (user) => ({
   refreshToken: await createRefreshToken(user.id),
 });
 
+// Throws on a missing, invalid or expired token
+const verifyAccessToken = (token) => {
+  const { sub, role, exp } = jwt.verify(token, process.env.JWT_SECRET);
+  return { id: sub, role, exp };
+};
+
 const authenticate = (req, res, next) => {
   const [scheme, token] = (req.headers.authorization || '').split(' ');
   try {
     if (scheme !== 'Bearer' || !token) throw new Error('No token');
-    const { sub, role } = jwt.verify(token, process.env.JWT_SECRET);
-    req.user = { id: sub, role };
+    const { id, role } = verifyAccessToken(token);
+    req.user = { id, role };
     next();
   } catch {
     res.status(401).json({ error: 'Unauthorized' });
@@ -57,6 +63,7 @@ module.exports = {
   createToken,
   createRefreshToken,
   issueTokens,
+  verifyAccessToken,
   authenticate,
   authorize,
 };

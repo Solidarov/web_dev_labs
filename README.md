@@ -6,7 +6,7 @@ Server-side booking service: Node.js, Express 5, Prisma 7, PostgreSQL.
 ```
 cp .env.example .env
 npm install      # also generates the Prisma client
-npm start        # starts dev DB (docker), applies migrations, runs on http://localhost:3000
+npm start        # starts dev DB + Redis (docker), applies migrations, runs src/server.js on http://localhost:3000
 npm test         # starts test DB (docker), applies migrations, runs tests
 ```
 Only the DB and Redis needed by the command are started (dev: `dev_db` + `redis`, test: `test_db` + `test_redis`). `npm test` stops the test DB and test Redis when it passes; `npm run db:stop` stops all DB containers. `npm run dev` is `start` with auto-restart.
