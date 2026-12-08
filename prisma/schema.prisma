@@ -86,3 +86,14 @@ model ActionLog {
 
   @@index([userId])
 }
+
+// Broadcast history: clients replay events with seq > their last seen seq after reconnecting
+model Event {
+  seq       Int      @id @default(autoincrement())
+  rooms     String[]
+  name      String
+  payload   Json     @db.JsonB
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}

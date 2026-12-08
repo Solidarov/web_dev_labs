@@ -1,5 +1,8 @@
 const { z } = require('zod');
 const prisma = require('./prisma');
+const eventBus = require('./eventBus');
+
+const changed = (model, action, data) => eventBus.emit('entityChanged', { model, action, data });
 
 // filters: { queryParam: (value) => whereFragment }; a filter may throw a ZodError for bad input
 module.exports = (
@@ -10,7 +13,9 @@ module.exports = (
   listOptions: { search, sort, filters: Object.keys(filters) },
   create: async (req, res, next) => {
     try {
-      res.status(201).json(await prisma[model].create({ data: req.body, include }));
+      const item = await prisma[model].create({ data: req.body, include });
+      changed(model, 'created', item);
+      res.status(201).json(item);
     } catch (err) {
       next(err);
     }
@@ -64,20 +69,21 @@ module.exports = (
   },
   update: async (req, res, next) => {
     try {
-      res.json(
-        await prisma[model].update({
-          where: { id: req.params.id, ...scope(req) },
-          data: req.body,
-          include,
-        }),
-      );
+      const item = await prisma[model].update({
+        where: { id: req.params.id, ...scope(req) },
+        data: req.body,
+        include,
+      });
+      changed(model, 'updated', item);
+      res.json(item);
     } catch (err) {
       next(err);
     }
   },
   remove: async (req, res, next) => {
     try {
-      await prisma[model].delete({ where: { id: req.params.id, ...scope(req) } });
+      const item = await prisma[model].delete({ where: { id: req.params.id, ...scope(req) } });
+      changed(model, 'deleted', item);
       res.status(204).end();
     } catch (err) {
       next(err);

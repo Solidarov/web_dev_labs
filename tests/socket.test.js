@@ -10,6 +10,7 @@ const assert = require('node:assert');
 const { createServer } = require('node:http');
 const { once } = require('node:events');
 const jwt = require('jsonwebtoken');
+const request = require('supertest');
 const { io: connect } = require('socket.io-client');
 const app = require('../src/app');
 const prisma = require('../src/utils/prisma');
@@ -49,8 +50,28 @@ const connected = async (role) => {
   const user = await makeUser(role);
   const socket = await client(signAccessToken(user));
   await once(socket, 'connect');
-  return { user, socket };
+  return { user, socket, auth: `Bearer ${signAccessToken(user)}` };
 };
+
+// Resolves with the first `name` event whose data matches `match` (ignores unrelated events)
+const waitFor = (socket, name, match = () => true) =>
+  new Promise((resolve) => {
+    const handler = (event) => {
+      if (!match(event.data)) return;
+      socket.off(name, handler);
+      resolve(event);
+    };
+    socket.on(name, handler);
+  });
+
+const book = (auth, resourceId) =>
+  request(app).post('/bookings').set('Authorization', auth).send({
+    resourceId,
+    startTime: '2030-01-01T10:00:00.000Z',
+    endTime: '2030-01-01T11:00:00.000Z',
+  });
+
+const makeResource = () => prisma.resource.create({ data: { name: `Room ${unique()}` } });
 
 // Events to one socket arrive in order: once `marker` arrives, an earlier event would have too
 const assertNotReceived = async (socket, event, room) => {
@@ -148,4 +169,91 @@ test('too many events are rejected with an error', async () => {
   );
   assert.deepStrictEqual(acks.at(-1), { error: 'Too many events' });
   assert.deepStrictEqual((await wsError)[0], { error: 'Too many events' });
+});
+
+test('creating a resource is broadcast to every connected user', async () => {
+  const admin = await connected('admin');
+  const { socket } = await connected();
+  const name = `Room ${unique()}`;
+  const received = waitFor(socket, 'resource:created', (d) => d.name === name);
+  const res = await request(app).post('/resources').set('Authorization', admin.auth).send({ name });
+  assert.strictEqual(res.status, 201);
+  const event = await received;
+  assert.strictEqual(typeof event.seq, 'number');
+  assert.strictEqual(event.data.id, res.body.id);
+});
+
+test('booking events reach the resource room, the owner and admins only', async () => {
+  const watcher = await connected();
+  const owner = await connected();
+  const admin = await connected('admin');
+  const outsider = await connected();
+  const resource = await makeResource();
+  await watcher.socket.emitWithAck('room:join', `resource:${resource.id}`);
+
+  const isThis = (d) => d.resourceId === resource.id;
+  const events = Promise.all(
+    [watcher, owner, admin].map((c) => waitFor(c.socket, 'booking:created', isThis)),
+  );
+  const res = await book(owner.auth, resource.id);
+  assert.strictEqual(res.status, 201);
+  for (const event of await events) assert.strictEqual(event.data.id, res.body.id);
+  await assertNotReceived(outsider.socket, 'booking:created', `user:${outsider.user.id}`);
+});
+
+test('updating and deleting a booking are broadcast', async () => {
+  const owner = await connected();
+  const resource = await makeResource();
+  const { body } = await book(owner.auth, resource.id);
+  const isThis = (d) => d.id === body.id;
+
+  const updated = waitFor(owner.socket, 'booking:updated', isThis);
+  await request(app)
+    .patch(`/bookings/${body.id}`)
+    .set('Authorization', owner.auth)
+    .send({ endTime: '2030-01-01T12:00:00.000Z' })
+    .expect(200);
+  assert.strictEqual((await updated).data.endTime, '2030-01-01T12:00:00.000Z');
+
+  const deleted = waitFor(owner.socket, 'booking:deleted', isThis);
+  await request(app).delete(`/bookings/${body.id}`).set('Authorization', owner.auth).expect(204);
+  await deleted;
+});
+
+test('events:sync replays only the missed events the socket may see', async () => {
+  const client = await connected();
+  const owner = await connected();
+  const stranger = await connected();
+  const [watched, other] = await Promise.all([makeResource(), makeResource()]);
+  const room = `resource:${watched.id}`;
+  await client.socket.emitWithAck('room:join', room);
+  const { _max } = await prisma.event.aggregate({ _max: { seq: true } });
+  const lastSeq = _max.seq ?? 0;
+  client.socket.disconnect();
+
+  // Missed while offline: one booking in the watched room, one in a room the client is not in
+  const seen = waitFor(owner.socket, 'booking:created', (d) => d.resourceId === watched.id);
+  const unseen = waitFor(stranger.socket, 'booking:created', (d) => d.resourceId === other.id);
+  const { body } = await book(owner.auth, watched.id);
+  await book(stranger.auth, other.id);
+  await Promise.all([seen, unseen]);
+
+  client.socket.connect();
+  await once(client.socket, 'connect');
+  await client.socket.emitWithAck('room:join', room);
+  const { events, hasMore } = await client.socket.emitWithAck('events:sync', lastSeq);
+  assert.strictEqual(hasMore, false);
+  assert.deepStrictEqual(
+    events.map((e) => [e.name, e.data.id]),
+    [['booking:created', body.id]],
+  );
+  assert.ok(events[0].seq > lastSeq);
+});
+
+test('events:sync rejects an invalid since', async () => {
+  const { socket } = await connected();
+  for (const since of [-1, 'abc', 1.5, undefined])
+    assert.deepStrictEqual(await socket.emitWithAck('events:sync', since), {
+      error: 'Invalid since',
+    });
 });

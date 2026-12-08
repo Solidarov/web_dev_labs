@@ -3,6 +3,8 @@ const { createAdapter } = require('@socket.io/redis-adapter');
 const { z } = require('zod');
 const redis = require('../utils/redis');
 const { verifyAccessToken } = require('../utils/auth');
+const eventBus = require('../utils/eventBus');
+const { onEntityChanged, sync } = require('./events');
 
 const limit = Number(process.env.WS_RATE_LIMIT) || 30;
 const windowMs = Number(process.env.WS_RATE_WINDOW_MS) || 10000;
@@ -39,13 +41,17 @@ const initSocket = (httpServer) => {
     cors: { origin: process.env.CORS_ORIGIN },
     adapter: createAdapter(pub, sub),
   });
-  // io.close() closes the HTTP server; the adapter's Redis clients go with it
-  httpServer.once('close', () => Promise.all([pub.quit(), sub.quit()]).catch(() => {}));
+  const entityListener = onEntityChanged(io);
+  eventBus.on('entityChanged', entityListener);
+  // io.close() closes the HTTP server; the adapter's Redis clients and listeners go with it
+  httpServer.once('close', () => {
+    eventBus.off('entityChanged', entityListener);
+    Promise.all([pub.quit(), sub.quit()]).catch(() => {});
+  });
 
   io.use((socket, next) => {
     try {
-      const token =
-        socket.handshake.auth?.token ?? socket.handshake.headers.token;
+      const token = socket.handshake.auth?.token ?? socket.handshake.headers.token;
       socket.user = verifyAccessToken(token);
       next();
     } catch {
@@ -72,6 +78,7 @@ const initSocket = (httpServer) => {
 
     socket.on('room:join', roomHandler(socket, 'join'));
     socket.on('room:leave', roomHandler(socket, 'leave'));
+    socket.on('events:sync', sync(socket));
   });
 
   return io;
