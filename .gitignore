@@ -9,3 +9,5 @@ node_modules/
 lab_tasks/
 # Uploaded files
 uploads/
+
+credentials.csv
