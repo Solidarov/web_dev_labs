@@ -52,6 +52,10 @@ model Booking {
   attachments Json?    @db.JsonB
   user        User     @relation(fields: [userId], references: [id])
   resource    Resource @relation(fields: [resourceId], references: [id])
+
+  // "My bookings" sorted by time, and a resource's bookings in a period
+  @@index([userId, startTime])
+  @@index([resourceId, startTime])
 }
 
 // type: booking | security | system, priority: low | normal | high (enforced by Zod)
@@ -91,6 +95,7 @@ model ActionLog {
   user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
 
   @@index([userId])
+  @@index([createdAt]) // admin log list, newest first
 }
 
 // Broadcast history: clients replay events with seq > their last seen seq after reconnecting

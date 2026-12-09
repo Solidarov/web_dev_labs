@@ -123,6 +123,7 @@ const examples = {
     startTime: '2030-01-15T10:00:00.000Z',
     endTime: '2030-01-15T11:30:00.000Z',
     attachments: [attachmentExample],
+    resource: { id: ids.resource, name: 'Room 101' },
   },
   resources: {
     id: ids.resource,

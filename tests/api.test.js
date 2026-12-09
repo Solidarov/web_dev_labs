@@ -790,3 +790,20 @@ test('GET /docs.json documents the notifications batch send as 202', async () =>
   assert.ok(post.responses[202] && !post.responses[201]);
   assert.ok(post.security);
 });
+
+test('GET /bookings items include the resource name (eager loaded)', async () => {
+  const { auth } = await makeUser();
+  const resource = await prisma.resource.create({ data: { name: `Room ${unique()}` } });
+  await request(app)
+    .post('/bookings')
+    .set('Authorization', auth)
+    .send({
+      resourceId: resource.id,
+      startTime: '2030-01-01T10:00:00.000Z',
+      endTime: '2030-01-01T11:00:00.000Z',
+    })
+    .expect(201);
+  const res = await request(app).get('/bookings').set('Authorization', auth);
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual(res.body.data[0].resource, { id: resource.id, name: resource.name });
+});

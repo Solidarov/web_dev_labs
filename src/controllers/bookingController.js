@@ -9,16 +9,21 @@ const isAdmin = (req) => req.user.role === 'admin';
 const scope = (req) => (isAdmin(req) ? {} : { userId: req.user.id });
 
 // userId filter is AND-ed with the scope, so non-admins still only see their own bookings
-const controller = crud('booking', undefined, {
-  scope,
-  sort: ['startTime', 'endTime'],
-  filters: {
-    resourceId: (id) => ({ resourceId: z.uuid().parse(id) }),
-    userId: (id) => ({ userId: z.uuid().parse(id) }),
-    from: (from) => ({ startTime: { gte: z.coerce.date().parse(from) } }),
-    to: (to) => ({ endTime: { lte: z.coerce.date().parse(to) } }),
+// The resource name is loaded in the same request (one extra query per page, not per row)
+const controller = crud(
+  'booking',
+  { resource: { select: { id: true, name: true } } },
+  {
+    scope,
+    sort: ['startTime', 'endTime'],
+    filters: {
+      resourceId: (id) => ({ resourceId: z.uuid().parse(id) }),
+      userId: (id) => ({ userId: z.uuid().parse(id) }),
+      from: (from) => ({ startTime: { gte: z.coerce.date().parse(from) } }),
+      to: (to) => ({ endTime: { lte: z.coerce.date().parse(to) } }),
+    },
   },
-});
+);
 
 const crudUpdate = controller.update;
 
