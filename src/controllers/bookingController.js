@@ -2,7 +2,6 @@ const crypto = require('node:crypto');
 const { z } = require('zod');
 const prisma = require('../utils/prisma');
 const crud = require('../utils/crud');
-const eventBus = require('../utils/eventBus');
 const { filePath, removeFile } = require('../utils/upload');
 
 const isAdmin = (req) => req.user.role === 'admin';
@@ -25,23 +24,12 @@ const controller = crud(
   },
 );
 
-const crudUpdate = controller.update;
+const { create: crudCreate, update: crudUpdate } = controller;
 
-controller.create = async (req, res, next) => {
-  try {
-    const userId = (isAdmin(req) && req.body.userId) || req.user.id;
-    const newBooking = await prisma.booking.create({ data: { ...req.body, userId } });
-    eventBus.emit('bookingCreated', newBooking);
-    eventBus.emit('entityChanged', {
-      model: 'booking',
-      action: 'created',
-      data: newBooking,
-      by: req.user.id,
-    });
-    res.status(201).json(newBooking);
-  } catch (err) {
-    next(err);
-  }
+// Users book for themselves; admins may book for another user
+controller.create = (req, res, next) => {
+  req.body.userId = (isAdmin(req) && req.body.userId) || req.user.id;
+  return crudCreate(req, res, next);
 };
 
 // Non-admins cannot move a booking to another user

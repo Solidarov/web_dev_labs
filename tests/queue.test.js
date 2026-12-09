@@ -1,31 +1,13 @@
-require('dotenv/config');
-process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
-process.env.REDIS_URL = process.env.TEST_REDIS_URL || 'redis://localhost:6380';
-process.env.JWT_SECRET ??= 'test-secret';
-process.env.LOG_REQUESTS = 'false';
-process.env.RATE_LIMIT = '10000';
-process.env.AUTH_RATE_LIMIT = '10000';
-// Never send real email: an empty SMTP_HOST makes the mailer use nodemailer's jsonTransport
-process.env.SMTP_HOST = '';
-process.env.EVENT_RETENTION_HOURS = '24';
+const { prisma, unique, makeUser } = require('./setup');
 
-const { test, before, after } = require('node:test');
+const { test, before } = require('node:test');
 const assert = require('node:assert');
 const request = require('supertest');
 const app = require('../src/app');
-const prisma = require('../src/utils/prisma');
-const redis = require('../src/utils/redis');
-const { enqueue, startWorker, closeQueue } = require('../src/utils/queue');
-const { signAccessToken } = require('../src/utils/auth');
+const { enqueue, startWorker } = require('../src/utils/queue');
 
 let worker;
 before(async () => (worker = await startWorker()));
-after(async () => {
-  await closeQueue();
-  await Promise.all([prisma.$disconnect(), redis.quit()]);
-});
-
-const unique = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
 // Resolves with the first completed job that matches
 const completed = (match) =>
@@ -52,6 +34,7 @@ test('forgot-password sends the reset email through the queue', async () => {
     [user.email],
   );
   assert.match(mail.text, new RegExp(job.data.token));
+  assert.match(mail.html, new RegExp(`reset-password\\?token=${job.data.token}`));
 });
 
 test('cleanupEvents deletes events older than the retention and keeps recent ones', async () => {
@@ -77,13 +60,11 @@ test('admin batch send to a role is processed by the worker', async () => {
   const users = await prisma.user.createManyAndReturn({
     data: [1, 2].map((i) => ({ email: `q${i}-${unique()}@test.com`, name: 'Batch', role })),
   });
-  const admin = await prisma.user.create({
-    data: { email: `qa-${unique()}@test.com`, name: 'Admin', role: 'admin' },
-  });
+  const admin = await makeUser('admin');
   const done = completed((job) => job.name === 'batchNotify' && job.data.role === role);
   const res = await request(app)
     .post('/notifications')
-    .set('Authorization', `Bearer ${signAccessToken(admin)}`)
+    .set('Authorization', admin.auth)
     .send({ message: 'Maintenance tonight', priority: 'high', role });
   assert.strictEqual(res.status, 202);
   const { job, result } = await done;

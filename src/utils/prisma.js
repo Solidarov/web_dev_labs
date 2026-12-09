@@ -8,20 +8,17 @@ const adapter = new PrismaPg({
   max: Number(process.env.DB_POOL_MAX) || 10,
 });
 
-const logQueries = process.env.LOG_QUERIES === 'true';
+// Finds slow queries: with SLOW_QUERY_MS set, logs SQL that took at least that long (0 = every query)
+const slowMs = process.env.SLOW_QUERY_MS;
 const prisma = new PrismaClient({
   adapter,
   omit: { user: { password: true } },
-  ...(logQueries && { log: [{ emit: 'event', level: 'query' }] }),
+  ...(slowMs && { log: [{ emit: 'event', level: 'query' }] }),
 });
-
-// Finds slow queries: logs SQL that took at least SLOW_QUERY_MS (0 = every query)
-if (logQueries) {
-  const slowMs = Number(process.env.SLOW_QUERY_MS) || 0;
+if (slowMs)
   prisma.$on(
     'query',
-    (e) => e.duration >= slowMs && console.log(`[${e.duration.toFixed(1)} ms] ${e.query}`),
+    (e) => e.duration >= Number(slowMs) && console.log(`[${e.duration.toFixed(1)} ms] ${e.query}`),
   );
-}
 
 module.exports = prisma;

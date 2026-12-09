@@ -1,4 +1,5 @@
 const { Server } = require('socket.io');
+const client = require('prom-client');
 const { createAdapter } = require('@socket.io/redis-adapter');
 const { z } = require('zod');
 const redis = require('../utils/redis');
@@ -6,11 +7,10 @@ const { verifyAccessToken } = require('../utils/auth');
 const eventBus = require('../utils/eventBus');
 const { reply, onEntityChanged, onNotification, sync } = require('./events');
 const { trackPresence } = require('./presence');
-const { wsConnections } = require('../utils/monitoring');
 const withTimeout = require('../utils/timeout');
 
 const limit = Number(process.env.WS_RATE_LIMIT) || 30;
-const windowMs = Number(process.env.WS_RATE_WINDOW_MS) || 10000;
+const windowMs = 10000;
 // Per user, so one token cannot multiply the per-socket event limit
 const MAX_SOCKETS_PER_USER = 5;
 
@@ -39,17 +39,30 @@ const rateLimit = () => {
   };
 };
 
+// Read from the latest server when /metrics is scraped (tests create several in one process)
+let current;
+new client.Gauge({
+  name: 'ws_connections',
+  help: 'Open WebSocket connections on this instance',
+  collect() {
+    this.set(current?.engine.clientsCount ?? 0);
+  },
+});
+
 const initSocket = (httpServer) => {
   // The adapter publishes without catching errors: let its commands wait for Redis instead of
   // rejecting (an unhandled rejection would crash the process)
   const pub = redis.duplicate({ maxRetriesPerRequest: null, commandTimeout: undefined });
   const sub = pub.duplicate();
+  // Outages are already logged by the shared client; this only silences the adapter's warning
+  [pub, sub].forEach((c) => c.on('error', () => {}));
   const io = new Server(httpServer, {
     cors: { origin: process.env.CORS_ORIGIN },
     adapter: createAdapter(pub, sub),
     // No HTTP long-polling: it needs sticky sessions with several instances, which Render lacks
     transports: ['websocket'],
   });
+  current = io;
   const listeners = Object.entries({
     entityChanged: onEntityChanged(io),
     notification: onNotification(io),
@@ -88,11 +101,7 @@ const initSocket = (httpServer) => {
       },
       Math.min(exp * 1000 - Date.now(), 2 ** 31 - 1),
     );
-    wsConnections.inc();
-    socket.on('disconnect', () => {
-      clearTimeout(expiry);
-      wsConnections.dec();
-    });
+    socket.on('disconnect', () => clearTimeout(expiry));
 
     socket.use(rateLimit());
     socket.on('error', (err) => socket.emit('ws:error', { error: err.message }));

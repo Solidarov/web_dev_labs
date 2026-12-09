@@ -10,12 +10,13 @@ const queue = new Queue('jobs', {
   defaultJobOptions: { removeOnComplete: true, removeOnFail: 100 },
 });
 
+const EVENT_RETENTION_HOURS = 24;
+
 // Job name -> handler; modules that own a job register it here (e.g. mailer: resetEmail)
 const handlers = {
   cleanupEvents: async () => {
-    const hours = Number(process.env.EVENT_RETENTION_HOURS) || 24;
     const { count } = await prisma.event.deleteMany({
-      where: { createdAt: { lt: new Date(Date.now() - hours * 3600000) } },
+      where: { createdAt: { lt: new Date(Date.now() - EVENT_RETENTION_HOURS * 3600000) } },
     });
     return { deleted: count };
   },

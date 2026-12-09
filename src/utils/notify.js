@@ -38,12 +38,10 @@ handlers.batchNotify = async ({ userIds, role, ...content }) => {
     where: userIds ? { id: { in: userIds } } : { role },
     select: { id: true },
   });
-  const rows = users.length
-    ? await notify(
-        users.map((u) => u.id),
-        content,
-      )
-    : [];
+  const rows = await notify(
+    users.map((u) => u.id),
+    content,
+  );
   return { sent: rows.length };
 };
 

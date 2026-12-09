@@ -61,4 +61,4 @@ const sync = (socket) => async (since, ack) => {
   }
 };
 
-module.exports = { reply, publish, onEntityChanged, onNotification, sync };
+module.exports = { reply, onEntityChanged, onNotification, sync };

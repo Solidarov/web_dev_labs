@@ -6,33 +6,25 @@ const redis = require('./redis');
 const { queue } = require('./queue');
 const withTimeout = require('./timeout');
 
-const register = new client.Registry();
-client.collectDefaultMetrics({ register });
+const { register } = client;
+client.collectDefaultMetrics();
 
 const labelNames = ['method', 'route', 'status'];
 const requests = new client.Counter({
   name: 'http_requests_total',
   help: 'HTTP requests',
   labelNames,
-  registers: [register],
 });
 const duration = new client.Histogram({
   name: 'http_request_duration_seconds',
   help: 'HTTP request duration',
   labelNames,
-  registers: [register],
-});
-const wsConnections = new client.Gauge({
-  name: 'ws_connections',
-  help: 'Open WebSocket connections on this instance',
-  registers: [register],
 });
 const jobStates = ['waiting', 'active', 'completed', 'failed', 'delayed'];
 new client.Gauge({
   name: 'queue_jobs',
   help: 'Background jobs by state',
   labelNames: ['state'],
-  registers: [register],
   async collect() {
     // Skipped while Redis is down, so /metrics still answers
     const counts = await withTimeout(queue.getJobCounts(...jobStates)).catch(() => null);
@@ -97,4 +89,4 @@ router.get('/metrics', async (req, res, next) => {
   }
 });
 
-module.exports = { requestMetrics, router, wsConnections };
+module.exports = { requestMetrics, router };

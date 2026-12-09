@@ -3,9 +3,11 @@ const prisma = require('./prisma');
 const eventBus = require('./eventBus');
 const cacheStore = require('./cache');
 
-// `by` is the acting user, so listeners can tell owners from admins
-const changed = (model, action, data, by) =>
+// `by` is the acting user, so listeners can tell owners from admins; cached lists go stale
+const changed = async (model, cache, action, data, by) => {
   eventBus.emit('entityChanged', { model, action, data, by });
+  if (cache) await cacheStore.invalidate();
+};
 
 // filters: { queryParam: (value) => whereFragment }; a filter may throw a ZodError for bad input
 // cache: list responses are cached in Redis; only for models without a per-user scope
@@ -18,8 +20,7 @@ module.exports = (
   create: async (req, res, next) => {
     try {
       const item = await prisma[model].create({ data: req.body, include });
-      changed(model, 'created', item, req.user?.id);
-      if (cache) await cacheStore.invalidate();
+      await changed(model, cache, 'created', item, req.user?.id);
       res.status(201).json(item);
     } catch (err) {
       next(err);
@@ -88,8 +89,7 @@ module.exports = (
         data: req.body,
         include,
       });
-      changed(model, 'updated', item, req.user?.id);
-      if (cache) await cacheStore.invalidate();
+      await changed(model, cache, 'updated', item, req.user?.id);
       res.json(item);
     } catch (err) {
       next(err);
@@ -98,8 +98,7 @@ module.exports = (
   remove: async (req, res, next) => {
     try {
       const item = await prisma[model].delete({ where: { id: req.params.id, ...scope(req) } });
-      changed(model, 'deleted', item, req.user?.id);
-      if (cache) await cacheStore.invalidate();
+      await changed(model, cache, 'deleted', item, req.user?.id);
       res.status(204).end();
     } catch (err) {
       next(err);

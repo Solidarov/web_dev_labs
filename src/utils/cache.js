@@ -1,6 +1,6 @@
 const redis = require('./redis');
 
-const ttl = Number(process.env.CACHE_TTL) || 60;
+const ttl = 60; // seconds
 // One version for all cached lists: resource lists embed categories, so any change invalidates both
 const VERSION_KEY = 'cache:version';
 

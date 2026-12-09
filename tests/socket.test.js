@@ -1,12 +1,7 @@
-require('dotenv/config');
-process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
-process.env.REDIS_URL = process.env.TEST_REDIS_URL || 'redis://localhost:6380';
-process.env.JWT_SECRET ??= 'test-secret';
-process.env.LOG_REQUESTS = 'false';
+const { prisma, unique, makeUser, onCleanup } = require('./setup');
 process.env.WS_RATE_LIMIT = '10';
-process.env.SMTP_HOST = '';
 
-const { test, after } = require('node:test');
+const { test } = require('node:test');
 const assert = require('node:assert');
 const { createServer } = require('node:http');
 const { once } = require('node:events');
@@ -14,28 +9,18 @@ const jwt = require('jsonwebtoken');
 const request = require('supertest');
 const { io: connect } = require('socket.io-client');
 const app = require('../src/app');
-const prisma = require('../src/utils/prisma');
-const redis = require('../src/utils/redis');
 const { signAccessToken, hashPassword } = require('../src/utils/auth');
 const { initSocket } = require('../src/socket');
-const { closeQueue } = require('../src/utils/queue');
 
 const httpServer = createServer(app);
 const io = initSocket(httpServer);
 let url;
 const clients = [];
 
-after(async () => {
+onCleanup(async () => {
   clients.forEach((c) => c.close());
   await new Promise((resolve) => io.close(resolve));
-  await closeQueue();
-  await Promise.all([prisma.$disconnect(), redis.quit()]);
 });
-
-const unique = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-
-const makeUser = (role = 'user') =>
-  prisma.user.create({ data: { email: `ws-${unique()}@test.com`, name: role, role } });
 
 const client = async (token) => {
   if (!url) {
@@ -50,10 +35,10 @@ const client = async (token) => {
 
 // Connects a socket for a fresh user and waits until it is ready
 const connected = async (role) => {
-  const user = await makeUser(role);
+  const { user, auth } = await makeUser(role);
   const socket = await client(signAccessToken(user));
   await once(socket, 'connect');
-  return { user, socket, auth: `Bearer ${signAccessToken(user)}` };
+  return { user, socket, auth };
 };
 
 // Resolves with the first `name` event whose data matches `match` (ignores unrelated events)
@@ -86,27 +71,21 @@ const assertNotReceived = async (socket, event, room) => {
   assert.strictEqual(got, false);
 };
 
-test('socket without a token is rejected', async () => {
-  const [err] = await once(await client(undefined), 'connect_error');
-  assert.strictEqual(err.message, 'unauthorized');
-});
-
-test('socket with an invalid token is rejected', async () => {
-  const [err] = await once(await client('not-a-jwt'), 'connect_error');
-  assert.strictEqual(err.message, 'unauthorized');
-});
-
-test('socket with an expired token is rejected', async () => {
-  const user = await makeUser();
-  const token = jwt.sign({ sub: user.id, role: user.role }, process.env.JWT_SECRET, {
+test('sockets without a valid token are rejected', async () => {
+  for (const token of [undefined, 'not-a-jwt']) {
+    const [err] = await once(await client(token), 'connect_error');
+    assert.strictEqual(err.message, 'unauthorized');
+  }
+  const { user } = await makeUser();
+  const expired = jwt.sign({ sub: user.id, role: user.role }, process.env.JWT_SECRET, {
     expiresIn: -10,
   });
-  const [err] = await once(await client(token), 'connect_error');
+  const [err] = await once(await client(expired), 'connect_error');
   assert.strictEqual(err.message, 'unauthorized');
 });
 
 test('socket is disconnected with auth:expired when its token expires', async () => {
-  const user = await makeUser();
+  const { user } = await makeUser();
   const token = jwt.sign({ sub: user.id, role: user.role }, process.env.JWT_SECRET, {
     expiresIn: 2,
   });
@@ -120,7 +99,7 @@ test('socket is disconnected with auth:expired when its token expires', async ()
 
 test('room:join accepts resource rooms and rejects others', async () => {
   const { socket } = await connected();
-  const other = await makeUser();
+  const { user: other } = await makeUser();
   assert.deepStrictEqual(await socket.emitWithAck('room:join', `resource:${crypto.randomUUID()}`), {
     ok: true,
   });
@@ -133,7 +112,7 @@ test('room:join accepts resource rooms and rejects others', async () => {
   });
 });
 
-test('resource room events reach only joined sockets', async () => {
+test('room events reach only their members', async () => {
   const alice = await connected();
   const bob = await connected();
   const room = `resource:${crypto.randomUUID()}`;
@@ -146,10 +125,7 @@ test('resource room events reach only joined sockets', async () => {
 
   await alice.socket.emitWithAck('room:leave', room);
   await assertNotReceived(alice.socket, 'booking:updated', `user:${alice.user.id}`);
-});
 
-test('personal and admin rooms reach only their members', async () => {
-  const alice = await connected();
   const admin = await connected('admin');
 
   const personal = once(alice.socket, 'notification');
@@ -163,7 +139,7 @@ test('personal and admin rooms reach only their members', async () => {
   await assertNotReceived(alice.socket, 'admin:event', `user:${alice.user.id}`);
 });
 
-test('too many events are rejected with an error', async () => {
+test('abuse limits: too many events, too many sockets per user', async () => {
   const { socket } = await connected();
   const room = `resource:${crypto.randomUUID()}`;
   const wsError = once(socket, 'ws:error');
@@ -172,6 +148,23 @@ test('too many events are rejected with an error', async () => {
   );
   assert.deepStrictEqual(acks.at(-1), { error: 'Too many events' });
   assert.deepStrictEqual((await wsError)[0], { error: 'Too many events' });
+
+  const { user } = await makeUser();
+  const token = signAccessToken(user);
+  for (let i = 0; i < 5; i++) await once(await client(token), 'connect');
+  const [err] = await once(await client(token), 'connect_error');
+  assert.strictEqual(err.message, 'too many connections');
+});
+
+test('a non-function ack from the client does not crash the server', async () => {
+  const { socket } = await connected();
+  socket.emit('room:join', 'x', 1);
+  socket.emit('room:leave', `resource:${crypto.randomUUID()}`, 'not-a-function');
+  socket.emit('events:sync', 'abc', 1);
+  socket.emit('events:sync', 0, 1);
+  socket.emit('presence:list', 1);
+  await tick();
+  assert.ok((await socket.emitWithAck('presence:list')).users);
 });
 
 test('creating a resource is broadcast to every connected user', async () => {
@@ -186,7 +179,7 @@ test('creating a resource is broadcast to every connected user', async () => {
   assert.strictEqual(event.data.id, res.body.id);
 });
 
-test('booking events reach the resource room, the owner and admins only', async () => {
+test('booking events: full booking to owner and admins, only the slot to the resource room', async () => {
   const watcher = await connected();
   const owner = await connected();
   const admin = await connected('admin');
@@ -212,15 +205,11 @@ test('booking events reach the resource room, the owner and admins only', async 
   assert.strictEqual(own.data.userId, owner.user.id);
   assert.strictEqual(admins.data.userId, owner.user.id);
   await assertNotReceived(outsider.socket, 'booking:created', `user:${outsider.user.id}`);
-});
 
-test('updating and deleting a booking are broadcast', async () => {
-  const owner = await connected();
-  const resource = await makeResource();
   const { body } = await book(owner.auth, resource.id);
-  const isThis = (d) => d.id === body.id;
+  const isUpdated = (d) => d.id === body.id;
 
-  const updated = waitFor(owner.socket, 'booking:updated', isThis);
+  const updated = waitFor(owner.socket, 'booking:updated', isUpdated);
   await request(app)
     .patch(`/bookings/${body.id}`)
     .set('Authorization', owner.auth)
@@ -228,12 +217,12 @@ test('updating and deleting a booking are broadcast', async () => {
     .expect(200);
   assert.strictEqual((await updated).data.endTime, '2030-01-01T12:00:00.000Z');
 
-  const deleted = waitFor(owner.socket, 'booking:deleted', isThis);
+  const deleted = waitFor(owner.socket, 'booking:deleted', isUpdated);
   await request(app).delete(`/bookings/${body.id}`).set('Authorization', owner.auth).expect(204);
   await deleted;
 });
 
-test('events:sync replays only the missed events the socket may see', async () => {
+test('events:sync replays only the missed events the socket may see; validates since', async () => {
   const client = await connected();
   const owner = await connected();
   const stranger = await connected();
@@ -262,12 +251,9 @@ test('events:sync replays only the missed events the socket may see', async () =
   );
   assert.ok(events[0].seq > lastSeq);
   assert.strictEqual(events[0].data.userId, undefined, 'replay keeps the reduced payload');
-});
 
-test('events:sync rejects an invalid since', async () => {
-  const { socket } = await connected();
   for (const since of [-1, 'abc', 1.5, undefined])
-    assert.deepStrictEqual(await socket.emitWithAck('events:sync', since), {
+    assert.deepStrictEqual(await client.socket.emitWithAck('events:sync', since), {
       error: 'Invalid since',
     });
 });
@@ -282,7 +268,7 @@ const tick = () => new Promise((resolve) => setTimeout(resolve, 200));
 
 test('presence: online on first socket, offline after the last one closes', async () => {
   const observer = await connected();
-  const user = await makeUser();
+  const { user } = await makeUser();
   const seen = presenceOf(observer.socket, user.id);
   const open = async () => {
     const socket = await client(signAccessToken(user));
@@ -304,7 +290,7 @@ test('presence: online on first socket, offline after the last one closes', asyn
   assert.deepStrictEqual(seen, [true, false]);
 });
 
-test('presence:list returns online users only', async () => {
+test('presence:list returns online users only; /metrics counts open sockets', async () => {
   const online = await connected();
   const gone = await connected();
   gone.socket.disconnect();
@@ -312,6 +298,8 @@ test('presence:list returns online users only', async () => {
   const { users } = await online.socket.emitWithAck('presence:list');
   assert.ok(users.includes(online.user.id));
   assert.ok(!users.includes(gone.user.id));
+  const metrics = await request(app).get('/metrics');
+  assert.ok(Number(metrics.text.match(/^ws_connections (\d+)/m)[1]) >= 1);
 });
 
 // Waits until a stored event matches (publishing happens after the HTTP response)
@@ -323,7 +311,7 @@ const storedEvent = async (where) => {
   }
 };
 
-test('creating a booking sends the owner a live booking notification', async () => {
+test('booking notifications: confirmation to the owner, high priority only when an admin acts', async () => {
   const owner = await connected();
   const resource = await makeResource();
   const received = waitFor(owner.socket, 'notification', (n) => n.type === 'booking');
@@ -333,30 +321,24 @@ test('creating a booking sends the owner a live booking notification', async () 
   assert.strictEqual(data.userId, owner.user.id);
   assert.strictEqual(data.message, 'Booking confirmed');
   assert.strictEqual(data.priority, 'normal');
-});
 
-test('an admin cancelling a booking notifies the owner with high priority', async () => {
-  const owner = await connected();
-  const admin = await connected('admin');
-  const { body } = await book(owner.auth, (await makeResource()).id);
-  const received = waitFor(owner.socket, 'notification', (n) => n.priority === 'high');
-  await request(app).delete(`/bookings/${body.id}`).set('Authorization', admin.auth).expect(204);
-  const { data } = await received;
-  assert.strictEqual(data.type, 'booking');
-  assert.match(data.message, /cancelled by an administrator/);
-});
-
-test('owners changing their own booking get no high-priority notification', async () => {
-  const owner = await connected();
-  const { body } = await book(owner.auth, (await makeResource()).id);
-  const deleted = waitFor(owner.socket, 'booking:deleted', (d) => d.id === body.id);
-  await request(app).delete(`/bookings/${body.id}`).set('Authorization', owner.auth).expect(204);
+  const { body: own } = await book(owner.auth, (await makeResource()).id);
+  const deleted = waitFor(owner.socket, 'booking:deleted', (d) => d.id === own.id);
+  await request(app).delete(`/bookings/${own.id}`).set('Authorization', owner.auth).expect(204);
   await deleted;
   await tick();
   const high = await prisma.notification.count({
     where: { userId: owner.user.id, priority: 'high' },
   });
   assert.strictEqual(high, 0);
+
+  const admin = await connected('admin');
+  const { body } = await book(owner.auth, (await makeResource()).id);
+  const cancelled = waitFor(owner.socket, 'notification', (n) => n.priority === 'high');
+  await request(app).delete(`/bookings/${body.id}`).set('Authorization', admin.auth).expect(204);
+  const { data: high2 } = await cancelled;
+  assert.strictEqual(high2.type, 'booking');
+  assert.match(high2.message, /cancelled by an administrator/);
 });
 
 test('changing the password disconnects the user and stores a security notification', async () => {
@@ -411,30 +393,4 @@ test('a notification missed while offline is returned by events:sync', async () 
   const missed = events.find((e) => e.name === 'notification');
   assert.strictEqual(missed.data.userId, owner.user.id);
   assert.strictEqual(missed.data.message, 'Booking confirmed');
-});
-
-test('GET /metrics counts open socket connections', async () => {
-  await connected();
-  const res = await request(app).get('/metrics');
-  const count = Number(res.text.match(/^ws_connections (\d+)/m)[1]);
-  assert.ok(count >= 1);
-});
-
-test('a non-function ack from the client does not crash the server', async () => {
-  const { socket } = await connected();
-  socket.emit('room:join', 'x', 1);
-  socket.emit('room:leave', `resource:${crypto.randomUUID()}`, 'not-a-function');
-  socket.emit('events:sync', 'abc', 1);
-  socket.emit('events:sync', 0, 1);
-  socket.emit('presence:list', 1);
-  await tick();
-  assert.ok((await socket.emitWithAck('presence:list')).users);
-});
-
-test('a user may open at most 5 sockets', async () => {
-  const user = await makeUser();
-  const token = signAccessToken(user);
-  for (let i = 0; i < 5; i++) await once(await client(token), 'connect');
-  const [err] = await once(await client(token), 'connect_error');
-  assert.strictEqual(err.message, 'too many connections');
 });

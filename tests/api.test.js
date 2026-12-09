@@ -1,93 +1,53 @@
-require('dotenv/config');
-process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
-process.env.REDIS_URL = process.env.TEST_REDIS_URL || 'redis://localhost:6380';
-process.env.JWT_SECRET ??= 'test-secret';
-process.env.LOG_REQUESTS = 'false';
+const { prisma, unique, makeUser } = require('./setup');
 // Uploads go to a temp dir, and a tiny size limit makes the 413 case cheap to test
 process.env.UPLOAD_DIR = require('node:path').join(
   require('node:os').tmpdir(),
   'booking-test-uploads',
 );
 process.env.MAX_FILE_SIZE = '1024';
-// High limits so the suite never hits 429; the limiter itself is tested on a mini app
-process.env.RATE_LIMIT = '10000';
-process.env.AUTH_RATE_LIMIT = '10000';
-process.env.CORS_ORIGIN ??= 'http://localhost:5173';
-// Never send real email: an empty SMTP_HOST makes the mailer use nodemailer's jsonTransport
-process.env.SMTP_HOST = '';
 
-const { test, after } = require('node:test');
+const { test } = require('node:test');
 const assert = require('node:assert');
 const fs = require('node:fs');
 const path = require('node:path');
 const request = require('supertest');
 const express = require('express');
 const app = require('../src/app');
-const prisma = require('../src/utils/prisma');
-const { authenticate, authorize, signAccessToken } = require('../src/utils/auth');
 const { limiter } = require('../src/utils/rateLimit');
 const eventBus = require('../src/utils/eventBus');
-const { sendResetEmail } = require('../src/utils/mailer');
 const redis = require('../src/utils/redis');
-const { closeQueue, handlers, queue } = require('../src/utils/queue');
+const { handlers, queue } = require('../src/utils/queue');
 
-after(async () => {
-  await closeQueue();
-  await Promise.all([prisma.$disconnect(), redis.quit()]);
-});
-
-const unique = () => `${Date.now()}-${Math.random().toString(36).slice(2)}`;
-
-// Creates a user directly in the DB and returns it with a ready Authorization header
-const makeUser = async (role = 'user') => {
-  const user = await prisma.user.create({
-    data: { email: `${role}-${unique()}@test.com`, name: role, role },
-  });
-  return { user, auth: `Bearer ${signAccessToken(user)}` };
-};
 const makeAdmin = () => makeUser('admin');
 
-test('POST /users creates a user', async () => {
-  const { auth } = await makeAdmin();
-  const res = await request(app)
-    .post('/users')
-    .set('Authorization', auth)
-    .send({ email: `u-${unique()}@test.com`, name: 'Test User' });
-  assert.strictEqual(res.status, 201);
-  assert.ok(res.body.id);
-});
-
-test('POST /bookings creates a booking', async () => {
+test('POST /bookings validates, creates and returns the resource; GET lists it', async () => {
   const { user, auth } = await makeUser();
-  const resource = await prisma.resource.create({ data: { name: 'Room 1' } });
-  const res = await request(app).post('/bookings').set('Authorization', auth).send({
-    userId: user.id,
+  const resource = await prisma.resource.create({ data: { name: `Room ${unique()}` } });
+  const post = (body) => request(app).post('/bookings').set('Authorization', auth).send(body);
+  assert.strictEqual((await post({})).status, 400);
+  const reversed = await post({
+    resourceId: resource.id,
+    startTime: '2030-01-01T11:00:00.000Z',
+    endTime: '2030-01-01T10:00:00.000Z',
+  });
+  assert.strictEqual(reversed.status, 400);
+
+  const res = await post({
+    userId: '00000000-0000-4000-8000-000000000000',
     resourceId: resource.id,
     startTime: '2030-01-01T10:00:00.000Z',
     endTime: '2030-01-01T11:00:00.000Z',
   });
   assert.strictEqual(res.status, 201);
   assert.strictEqual(res.body.userId, user.id);
+  const named = { id: resource.id, name: resource.name };
+  assert.deepStrictEqual(res.body.resource, named);
+  // The resource name is eager loaded in lists too
+  const list = await request(app).get('/bookings').set('Authorization', auth);
+  assert.deepStrictEqual(list.body.data[0].resource, named);
 });
 
-test('POST /bookings with missing fields returns 400', async () => {
-  const { auth } = await makeUser();
-  const res = await request(app).post('/bookings').set('Authorization', auth).send({});
-  assert.strictEqual(res.status, 400);
-});
-
-test('POST /bookings with endTime before startTime returns 400', async () => {
-  const { auth } = await makeUser();
-  const res = await request(app).post('/bookings').set('Authorization', auth).send({
-    userId: '00000000-0000-4000-8000-000000000000',
-    resourceId: '00000000-0000-4000-8000-000000000000',
-    startTime: '2030-01-01T11:00:00.000Z',
-    endTime: '2030-01-01T10:00:00.000Z',
-  });
-  assert.strictEqual(res.status, 400);
-});
-
-test('user CRUD: read, update, delete, duplicate and missing', async () => {
+test('user CRUD: create, read, update, delete, duplicate and missing', async () => {
   const { auth } = await makeAdmin();
   const as = (req) => req.set('Authorization', auth);
   const email = `c-${unique()}@test.com`;
@@ -105,32 +65,12 @@ test('user CRUD: read, update, delete, duplicate and missing', async () => {
   assert.strictEqual((await as(request(app).get(`/users/${id}`))).status, 404);
   assert.strictEqual((await as(request(app).get('/users/not-a-uuid'))).status, 400);
   assert.strictEqual((await request(app).get('/nope')).status, 404);
-});
 
-test('resource with category: create and list', async () => {
-  const { auth } = await makeAdmin();
-  const category = await request(app)
-    .post('/categories')
-    .set('Authorization', auth)
-    .send({ name: 'Rooms' });
-  const resource = await request(app)
-    .post('/resources')
-    .set('Authorization', auth)
-    .send({ name: 'Room 2', categories: { connect: [{ id: category.body.id }] } });
-  assert.strictEqual(resource.status, 201);
-  assert.strictEqual(resource.body.categories.length, 1);
-});
-
-test('GET /docs.json exposes the generated OpenAPI spec', async () => {
-  const res = await request(app).get('/docs.json');
-  assert.strictEqual(res.status, 200);
-  assert.ok(res.body.paths['/users'].post.requestBody);
-  assert.ok(res.body.paths['/bookings/{id}'].patch);
-  assert.strictEqual(
-    res.body.paths['/bookings'].post.requestBody.content['application/json'].schema.properties
-      .startTime.format,
-    'date-time',
-  );
+  // Notifications are deleted with their user
+  const { user } = await makeUser();
+  await prisma.notification.create({ data: { userId: user.id, message: 'bye' } });
+  assert.strictEqual((await as(request(app).delete(`/users/${user.id}`))).status, 204);
+  assert.strictEqual(await prisma.notification.count({ where: { userId: user.id } }), 0);
 });
 
 const register = (overrides = {}) =>
@@ -227,25 +167,6 @@ test('PATCH /auth/password checks current password and revokes refresh tokens', 
   assert.strictEqual((await request(app).post('/auth/refresh').send({ refreshToken })).status, 401);
 });
 
-test('authorize returns 403 when the role is not allowed', async () => {
-  const mini = express();
-  mini.get('/admin', authenticate, authorize('admin'), (req, res) => res.json({ ok: true }));
-  const userToken = signAccessToken({ id: 'u1', role: 'user' });
-  const adminToken = signAccessToken({ id: 'a1', role: 'admin' });
-  const denied = await request(mini).get('/admin').set('Authorization', `Bearer ${userToken}`);
-  assert.strictEqual(denied.status, 403);
-  assert.deepStrictEqual(denied.body, { error: 'Forbidden' });
-  const allowed = await request(mini).get('/admin').set('Authorization', `Bearer ${adminToken}`);
-  assert.strictEqual(allowed.status, 200);
-});
-
-test('GET /docs.json documents auth routes with bearer security', async () => {
-  const res = await request(app).get('/docs.json');
-  assert.ok(res.body.components.securitySchemes.bearerAuth);
-  assert.ok(res.body.paths['/auth/register'].post.requestBody);
-  assert.ok(res.body.paths['/auth/me'].get.security);
-});
-
 test('resources: public read, admin-only write', async () => {
   const { auth: userAuth } = await makeUser();
   const { auth: adminAuth } = await makeAdmin();
@@ -328,15 +249,7 @@ test('bookings: owner-scoped for users, full access for admins', async () => {
   assert.strictEqual((await asAdmin(request(app).delete(otherUrl))).status, 204);
 });
 
-test('GET /docs.json marks guarded crud routes with bearer security', async () => {
-  const { paths } = (await request(app).get('/docs.json')).body;
-  assert.ok(paths['/resources'].post.security);
-  assert.ok(paths['/resources'].post.responses[403]);
-  assert.strictEqual(paths['/resources'].get.security, undefined);
-  assert.ok(paths['/users/{id}'].get.security);
-});
-
-test('list: pagination, search, sorting and limit clamp', async () => {
+test('list: pagination, search, sorting, limit clamp and filters', async () => {
   const prefix = `cat-${unique()}`;
   for (const suffix of ['a', 'b', 'c'])
     await prisma.category.create({ data: { name: `${prefix}-${suffix}` } });
@@ -361,9 +274,7 @@ test('list: pagination, search, sorting and limit clamp', async () => {
   assert.strictEqual(badSort.status, 400);
   assert.deepStrictEqual(badSort.body, { error: 'Invalid query' });
   assert.strictEqual((await request(app).get('/categories?order=up')).status, 400);
-});
 
-test('list filters: user role, resource categoryId', async () => {
   const admin = await makeAdmin();
   const users = (qs) =>
     request(app).get(`/users?q=${admin.user.email}&${qs}`).set('Authorization', admin.auth);
@@ -418,28 +329,6 @@ test('list filters: bookings by resource and time, scoped for non-admins', async
   assert.strictEqual(bad.status, 400);
   assert.deepStrictEqual(bad.body, { error: 'Invalid query' });
   assert.strictEqual((await get(admin, 'from=garbage')).status, 400);
-});
-
-test('GET /docs.json documents list query parameters', async () => {
-  const { paths } = (await request(app).get('/docs.json')).body;
-  const names = (path) => paths[path].get.parameters.map((p) => p.name);
-  assert.deepStrictEqual(names('/bookings'), [
-    'page',
-    'limit',
-    'sort',
-    'order',
-    'resourceId',
-    'userId',
-    'from',
-    'to',
-  ]);
-  assert.ok(names('/categories').includes('q'));
-  assert.deepStrictEqual(paths['/users'].get.parameters[2].schema.enum, [
-    'createdAt',
-    'name',
-    'email',
-  ]);
-  assert.ok(paths['/users'].get.responses[400]);
 });
 
 test('booking attachments: upload, download, replace, delete, guards', async () => {
@@ -515,14 +404,6 @@ test('booking attachments: upload, download, replace, delete, guards', async () 
   assert.strictEqual(left.attachments.length, 1);
 });
 
-test('GET /docs.json documents attachment routes', async () => {
-  const { paths } = (await request(app).get('/docs.json')).body;
-  const upload = paths['/bookings/{id}/attachments'].post;
-  assert.ok(upload.security && upload.responses[413]);
-  assert.ok(upload.requestBody.content['multipart/form-data']);
-  assert.ok(paths['/bookings/{id}/attachments/{fileId}'].delete);
-});
-
 test('security headers: helmet and CORS for the allowed origin', async () => {
   const origin = process.env.CORS_ORIGIN;
   const res = await request(app).get('/resources').set('Origin', origin);
@@ -583,15 +464,6 @@ test('action log: write requests are logged, GET /logs is admin only', async () 
   assert.deepStrictEqual(bad.body, { error: 'Invalid query' });
 });
 
-test('Swagger UI is served at /docs and /api-docs, /logs is documented', async () => {
-  assert.strictEqual((await request(app).get('/docs/')).status, 200);
-  const ui = await request(app).get('/api-docs/');
-  assert.strictEqual(ui.status, 200);
-  assert.match(ui.text, /swagger-ui/);
-  const { paths } = (await request(app).get('/docs.json')).body;
-  assert.ok(paths['/logs'].get.security && paths['/logs'].get.responses[403]);
-});
-
 // Sends forgot-password and returns the response plus the token emitted for that email (if any)
 const forgot = async (email) => {
   let token;
@@ -649,22 +521,62 @@ test('POST /auth/reset-password sets a new password once and revokes refresh tok
   assert.strictEqual((await reset(other)).status, 400);
 });
 
-test('mailer renders the reset email locally with the token and link', async () => {
-  const info = await sendResetEmail({ email: 'x@test.com', token: 'tok123' });
-  const mail = JSON.parse(info.message);
-  assert.deepStrictEqual(
-    mail.to.map((t) => t.address),
-    ['x@test.com'],
+test('GET /docs.json documents the generated crud routes, guards and list parameters', async () => {
+  const res = await request(app).get('/docs.json');
+  assert.strictEqual(res.status, 200);
+  const { paths } = res.body;
+  assert.ok(paths['/users'].post.requestBody);
+  assert.ok(paths['/bookings/{id}'].patch);
+  assert.strictEqual(
+    paths['/bookings'].post.requestBody.content['application/json'].schema.properties.startTime
+      .format,
+    'date-time',
   );
-  assert.match(mail.text, /tok123/);
-  assert.match(mail.html, /reset-password\?token=tok123/);
+  assert.ok(paths['/resources'].post.security);
+  assert.ok(paths['/resources'].post.responses[403]);
+  assert.strictEqual(paths['/resources'].get.security, undefined);
+  assert.ok(paths['/users/{id}'].get.security);
+
+  const names = (path) => paths[path].get.parameters.map((p) => p.name);
+  assert.deepStrictEqual(names('/bookings'), [
+    'page',
+    'limit',
+    'sort',
+    'order',
+    'resourceId',
+    'userId',
+    'from',
+    'to',
+  ]);
+  assert.ok(names('/categories').includes('q'));
+  assert.deepStrictEqual(paths['/users'].get.parameters[2].schema.enum, [
+    'createdAt',
+    'name',
+    'email',
+  ]);
+  assert.ok(paths['/users'].get.responses[400]);
 });
 
-test('GET /docs.json documents the password reset routes', async () => {
-  const { paths } = (await request(app).get('/docs.json')).body;
+test('Swagger UI is served; hand-written routes are documented', async () => {
+  assert.strictEqual((await request(app).get('/docs/')).status, 200);
+  const ui = await request(app).get('/api-docs/');
+  assert.strictEqual(ui.status, 200);
+  assert.match(ui.text, /swagger-ui/);
+
+  const { components, paths } = (await request(app).get('/docs.json')).body;
+  assert.ok(components.securitySchemes.bearerAuth);
+  assert.ok(paths['/auth/register'].post.requestBody);
+  assert.ok(paths['/auth/me'].get.security);
   assert.ok(paths['/auth/forgot-password'].post.responses[202]);
   assert.ok(paths['/auth/forgot-password'].post.responses[429]);
   assert.ok(paths['/auth/reset-password'].post.requestBody);
+  const upload = paths['/bookings/{id}/attachments'].post;
+  assert.ok(upload.security && upload.responses[413]);
+  assert.ok(upload.requestBody.content['multipart/form-data']);
+  assert.ok(paths['/bookings/{id}/attachments/{fileId}'].delete);
+  assert.ok(paths['/logs'].get.security && paths['/logs'].get.responses[403]);
+  const batch = paths['/notifications'].post;
+  assert.ok(batch.responses[202] && !batch.responses[201] && batch.security);
 });
 
 test('GET /docs.json has examples and the shared Error schema on every operation', async () => {
@@ -686,12 +598,6 @@ test('GET /docs.json has examples and the shared Error schema on every operation
     }
 });
 
-test('redis client stores and reads a value', async () => {
-  const key = `test:${unique()}`;
-  await redis.set(key, 'ok', 'EX', 60);
-  assert.strictEqual(await redis.get(key), 'ok');
-});
-
 // Two notifications for `user` and one for someone else
 const makeNotifications = async (user) => {
   const other = await makeUser();
@@ -705,54 +611,40 @@ const makeNotifications = async (user) => {
   return { mine, foreign };
 };
 
-test('GET /notifications lists only own notifications, with filters', async () => {
-  const { user, auth } = await makeUser();
-  await makeNotifications(user);
-  const res = await request(app).get('/notifications').set('Authorization', auth);
-  assert.strictEqual(res.status, 200);
-  assert.deepStrictEqual(res.body.data.map((n) => n.message).sort(), ['first', 'second']);
-  const high = await request(app).get('/notifications?priority=high').set('Authorization', auth);
-  assert.deepStrictEqual(
-    high.body.data.map((n) => n.message),
-    ['second'],
-  );
-  const bad = await request(app).get('/notifications?type=spam').set('Authorization', auth);
-  assert.strictEqual(bad.status, 400);
-  assert.strictEqual((await request(app).get('/notifications')).status, 401);
-});
-
-test('PATCH /notifications/:id marks own notification read; foreign is 404', async () => {
+test('own notifications: list with filters, mark read, delete; foreign is 404', async () => {
   const { user, auth } = await makeUser();
   const { mine, foreign } = await makeNotifications(user);
-  const patch = (id, body) =>
-    request(app).patch(`/notifications/${id}`).set('Authorization', auth).send(body);
-  const res = await patch(mine.id, { read: true });
-  assert.strictEqual(res.status, 200);
-  assert.strictEqual(res.body.read, true);
+  const as = (req) => req.set('Authorization', auth);
+  const list = async (qs = '') =>
+    (await as(request(app).get(`/notifications${qs}`))).body.data.map((n) => n.message);
+
+  assert.deepStrictEqual((await list()).sort(), ['first', 'second']);
+  assert.deepStrictEqual(await list('?priority=high'), ['second']);
+  assert.strictEqual((await as(request(app).get('/notifications?type=spam'))).status, 400);
+  assert.strictEqual((await request(app).get('/notifications')).status, 401);
+
+  const patch = (id, body) => as(request(app).patch(`/notifications/${id}`)).send(body);
+  const read = await patch(mine.id, { read: true });
+  assert.strictEqual(read.status, 200);
+  assert.strictEqual(read.body.read, true);
   assert.strictEqual((await patch(mine.id, { read: 'yes' })).status, 400);
   assert.strictEqual((await patch(foreign.id, { read: true })).status, 404);
-  const unread = await request(app).get('/notifications?read=false').set('Authorization', auth);
-  assert.deepStrictEqual(
-    unread.body.data.map((n) => n.message),
-    ['second'],
-  );
-});
+  assert.deepStrictEqual(await list('?read=false'), ['second']);
 
-test('DELETE /notifications/:id deletes own notification; foreign is 404', async () => {
-  const { user, auth } = await makeUser();
-  const { mine, foreign } = await makeNotifications(user);
-  const del = (id) => request(app).delete(`/notifications/${id}`).set('Authorization', auth);
+  const del = (id) => as(request(app).delete(`/notifications/${id}`));
   assert.strictEqual((await del(mine.id)).status, 204);
   assert.strictEqual((await del(mine.id)).status, 404);
   assert.strictEqual((await del(foreign.id)).status, 404);
 });
 
-test('POST /notifications is an admin-only, validated batch send', async () => {
+test('POST /notifications: admin-only validated batch send, job, 503 on queue timeout', async (t) => {
   const { auth: userAuth } = await makeUser();
   const { auth } = await makeAdmin();
-  const target = await makeUser();
-  const post = (a, body) => request(app).post('/notifications').set('Authorization', a).send(body);
-  const body = { message: 'Hello', type: 'system', priority: 'low', userIds: [target.user.id] };
+  const a = await makeUser();
+  const b = await makeUser();
+  const post = (who, body) =>
+    request(app).post('/notifications').set('Authorization', who).send(body);
+  const body = { message: 'Hello', type: 'system', priority: 'low', userIds: [a.user.id] };
 
   const forbidden = await post(userAuth, body);
   assert.strictEqual(forbidden.status, 403);
@@ -760,56 +652,32 @@ test('POST /notifications is an admin-only, validated batch send', async () => {
   assert.strictEqual((await post(auth, { message: 'Hello' })).status, 400);
   assert.strictEqual((await post(auth, { ...body, role: 'user' })).status, 400);
   assert.strictEqual((await post(auth, { ...body, priority: 'urgent' })).status, 400);
-
   const res = await post(auth, body);
   assert.strictEqual(res.status, 202);
   assert.strictEqual(res.body.message, 'Queued');
   assert.ok(res.body.jobId);
-});
 
-test('batchNotify job creates notifications for the given users only', async () => {
-  const a = await makeUser();
-  const b = await makeUser();
+  // The job: existing given users only; a role without users sends nothing
   const missing = '00000000-0000-4000-8000-000000000000';
-  const result = await handlers.batchNotify({
-    message: 'Batch',
-    type: 'system',
-    priority: 'low',
-    userIds: [a.user.id, b.user.id, missing],
-  });
-  assert.deepStrictEqual(result, { sent: 2 });
-  const rows = await prisma.notification.findMany({
-    where: { userId: { in: [a.user.id, b.user.id] }, message: 'Batch' },
-  });
+  const message = `Batch ${unique()}`;
+  const job = { message, type: 'system', priority: 'low' };
+  const sent = await handlers.batchNotify({ ...job, userIds: [a.user.id, b.user.id, missing] });
+  assert.deepStrictEqual(sent, { sent: 2 });
+  const rows = await prisma.notification.findMany({ where: { message } });
   assert.strictEqual(rows.length, 2);
   assert.ok(rows.every((n) => n.type === 'system' && n.priority === 'low'));
+  assert.deepStrictEqual(await handlers.batchNotify({ ...job, role: `none-${unique()}` }), {
+    sent: 0,
+  });
+
+  // A queue that does not answer gives 503 instead of a hung request
+  t.mock.method(queue, 'add', () => new Promise(() => {}));
+  const timedOut = await post(auth, body);
+  assert.strictEqual(timedOut.status, 503);
+  assert.deepStrictEqual(timedOut.body, { error: 'Service unavailable' });
 });
 
-test('GET /docs.json documents the notifications batch send as 202', async () => {
-  const { paths } = (await request(app).get('/docs.json')).body;
-  const post = paths['/notifications'].post;
-  assert.ok(post.responses[202] && !post.responses[201]);
-  assert.ok(post.security);
-});
-
-test('GET /bookings items include the resource name (eager loaded)', async () => {
-  const { auth } = await makeUser();
-  const resource = await prisma.resource.create({ data: { name: `Room ${unique()}` } });
-  await request(app)
-    .post('/bookings')
-    .set('Authorization', auth)
-    .send({
-      resourceId: resource.id,
-      startTime: '2030-01-01T10:00:00.000Z',
-      endTime: '2030-01-01T11:00:00.000Z',
-    })
-    .expect(201);
-  const res = await request(app).get('/bookings').set('Authorization', auth);
-  assert.strictEqual(res.status, 200);
-  assert.deepStrictEqual(res.body.data[0].resource, { id: resource.id, name: resource.name });
-});
-
-test('resource list is cached in redis and invalidated on writes', async () => {
+test('resource list cache: hit, invalidation, key from known params, scoped lists uncached', async () => {
   const { auth } = await makeAdmin();
   const name = `cached-${unique()}`;
   const category = await request(app)
@@ -847,49 +715,40 @@ test('resource list is cached in redis and invalidated on writes', async () => {
   assert.strictEqual(afterRename.headers['x-cache'], 'MISS');
   const resource = afterRename.body.data.find((r) => r.name === name);
   assert.strictEqual(resource.categories[0].name, `${name}-renamed`);
+
+  // Only parsed parameters form the key: unknown ones still hit; q is length-limited
+  const extra = await request(app).get(`/resources?q=${name}&x=${unique()}`);
+  assert.strictEqual(extra.headers['x-cache'], 'HIT');
+  assert.strictEqual((await request(app).get(`/resources?q=${'a'.repeat(101)}`)).status, 400);
+
+  // Lists of user-scoped models are never cached
+  const bookings = await request(app).get('/bookings').set('Authorization', auth);
+  assert.strictEqual(bookings.status, 200);
+  assert.strictEqual(bookings.headers['x-cache'], undefined);
 });
 
-test('lists of scoped models are not cached', async () => {
-  const { auth } = await makeUser();
-  const res = await request(app).get('/bookings').set('Authorization', auth);
+test('resource list falls back to the DB when redis fails', async (t) => {
+  t.mock.method(redis, 'get', () => Promise.reject(new Error('redis down')));
+  t.mock.method(console, 'error', () => {});
+  const res = await request(app).get(`/resources?q=fallback-${unique()}`);
   assert.strictEqual(res.status, 200);
-  assert.strictEqual(res.headers['x-cache'], undefined);
+  assert.deepStrictEqual(res.body.data, []);
 });
 
-test('resource list falls back to the DB when redis fails', async () => {
-  const originalGet = redis.get;
-  redis.get = () => Promise.reject(new Error('redis down'));
-  const originalError = console.error;
-  console.error = () => {};
-  try {
-    const res = await request(app).get(`/resources?q=fallback-${unique()}`);
-    assert.strictEqual(res.status, 200);
-    assert.deepStrictEqual(res.body.data, []);
-  } finally {
-    redis.get = originalGet;
-    console.error = originalError;
-  }
-});
-
-test('GET /health reports db and redis, 503 when one is down', async () => {
+test('GET /health reports db and redis, 503 when one is down', async (t) => {
   const res = await request(app).get('/health');
   assert.strictEqual(res.status, 200);
   assert.deepStrictEqual(res.body, { status: 'ok', db: 'ok', redis: 'ok' });
 
-  const originalPing = redis.ping;
-  redis.ping = () => Promise.reject(new Error('redis down'));
-  try {
-    const down = await request(app).get('/health');
-    assert.strictEqual(down.status, 503);
-    assert.strictEqual(down.body.redis, 'down');
-    assert.strictEqual(down.body.db, 'ok');
-    assert.ok(down.body.error);
-  } finally {
-    redis.ping = originalPing;
-  }
+  t.mock.method(redis, 'ping', () => Promise.reject(new Error('redis down')));
+  const down = await request(app).get('/health');
+  assert.strictEqual(down.status, 503);
+  assert.strictEqual(down.body.redis, 'down');
+  assert.strictEqual(down.body.db, 'ok');
+  assert.ok(down.body.error);
 });
 
-test('GET /metrics exposes request, queue and default metrics', async () => {
+test('GET /metrics: request, queue and default metrics; token and production lock', async () => {
   await request(app).get('/resources');
   await request(app).get(`/resources/${'0'.repeat(8)}-0000-4000-8000-${'0'.repeat(12)}`);
   const res = await request(app).get('/metrics');
@@ -901,54 +760,19 @@ test('GET /metrics exposes request, queue and default metrics', async () => {
   assert.match(res.text, /http_request_duration_seconds_bucket/);
   assert.match(res.text, /queue_jobs\{state="waiting"\}/);
   assert.match(res.text, /process_cpu_user_seconds_total/);
-});
 
-test('GET /metrics requires METRICS_TOKEN when it is set', async () => {
+  // METRICS_TOKEN locks it; in production it is locked even without a token
   process.env.METRICS_TOKEN = 'metrics-secret';
+  const env = process.env.NODE_ENV;
   try {
     assert.strictEqual((await request(app).get('/metrics')).status, 401);
     const ok = await request(app).get('/metrics').set('Authorization', 'Bearer metrics-secret');
     assert.strictEqual(ok.status, 200);
-  } finally {
     delete process.env.METRICS_TOKEN;
-  }
-});
-
-test('GET /metrics is closed in production without METRICS_TOKEN', async () => {
-  const env = process.env.NODE_ENV;
-  process.env.NODE_ENV = 'production';
-  try {
+    process.env.NODE_ENV = 'production';
     assert.strictEqual((await request(app).get('/metrics')).status, 401);
   } finally {
+    delete process.env.METRICS_TOKEN;
     process.env.NODE_ENV = env;
   }
-});
-
-test('the list cache key ignores unknown query params; q is length-limited', async () => {
-  const name = `keyed-${unique()}`;
-  const first = await request(app).get(`/resources?q=${name}&x=${unique()}`);
-  assert.strictEqual(first.headers['x-cache'], 'MISS');
-  const second = await request(app).get(`/resources?q=${name}&x=${unique()}`);
-  assert.strictEqual(second.headers['x-cache'], 'HIT');
-  const long = await request(app).get(`/resources?q=${'a'.repeat(101)}`);
-  assert.strictEqual(long.status, 400);
-});
-
-test('a user with notifications can be deleted (notifications cascade)', async () => {
-  const { auth } = await makeAdmin();
-  const { user } = await makeUser();
-  await prisma.notification.create({ data: { userId: user.id, message: 'bye' } });
-  await request(app).delete(`/users/${user.id}`).set('Authorization', auth).expect(204);
-  assert.strictEqual(await prisma.notification.count({ where: { userId: user.id } }), 0);
-});
-
-test('POST /notifications answers 503 when the queue does not respond', async (t) => {
-  t.mock.method(queue, 'add', () => new Promise(() => {}));
-  const { auth } = await makeAdmin();
-  const res = await request(app)
-    .post('/notifications')
-    .set('Authorization', auth)
-    .send({ message: 'hello', role: 'user' });
-  assert.strictEqual(res.status, 503);
-  assert.deepStrictEqual(res.body, { error: 'Service unavailable' });
 });
