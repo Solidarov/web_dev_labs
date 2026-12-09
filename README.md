@@ -1,31 +1,51 @@
 # Booking API
 
-Server-side booking service: Node.js, Express 5, Prisma 7, PostgreSQL.
+Booking service with a REST API and real-time updates: Node.js, Express 5, Prisma 7, PostgreSQL, Redis, Socket.io, BullMQ.
 
 ## Setup
 ```
 cp .env.example .env
 npm install      # also generates the Prisma client
-npm start        # starts dev DB + Redis (docker), applies migrations, runs src/server.js on http://localhost:3000
-npm test         # starts test DB (docker), applies migrations, runs tests
+npm start        # starts dev DB + Redis (docker), applies migrations, runs on http://localhost:3000
+npm test         # starts test DB + Redis (docker), applies migrations, runs the tests
 ```
-Only the DB and Redis needed by the command are started (dev: `dev_db` + `redis`, test: `test_db` + `test_redis`). `npm test` stops the test DB and test Redis when it passes; `npm run db:stop` stops all DB containers. `npm run dev` is `start` with auto-restart.
-The test DB has no volume, so its data is discarded when its container is recreated.
-Password reset (`/auth/forgot-password`) sends email via the `SMTP_*` settings in `.env`; a free test inbox can be created at https://ethereal.email (the preview link is printed in the server log). With `SMTP_HOST` empty, emails are only rendered as JSON and not sent.
-To create the first admin, register a user via `/auth/register`, then run `npm run make-admin -- <email>`.
-
-After changing `prisma/schema.prisma`, create a migration with `npx prisma migrate dev --name <change>`; `npm start` and `npm test` apply pending migrations (`prisma migrate deploy`) to their DB.
+- `npm run dev` is `start` with auto-restart; `npm run db:stop` stops all containers.
+- All environment variables are described in `.env.example`.
+- First admin: register via `/auth/register`, then `npm run make-admin -- <email>`.
+- Schema change: edit `prisma/schema.prisma`, then `npx prisma migrate dev --name <change>`.
 
 ## API documentation
-Swagger UI: http://localhost:3000/docs (raw OpenAPI JSON: `/docs.json`).
-It is generated at startup from the routers and the Zod models in `src/models/`, so new entities appear automatically. Routes added outside `crudRouter` must be described manually in `src/utils/openapi.js`.
+- REST: Swagger UI at `/docs` (raw OpenAPI JSON at `/docs.json`).
+- WebSocket: [docs/websocket.md](docs/websocket.md). Connect with `io(url, { auth: { token: accessToken }, transports: ['websocket'] })`.
+- Monitoring: `GET /health` (DB + Redis), `GET /metrics` (Prometheus).
 
+## Architecture
 
-## Project layout
-- `prisma/schema.prisma` - DB models and relations; `prisma/migrations/` - SQL migrations.
-- `src/models/` - Zod request-validation models, one file per entity.
-- `src/routes/` - mounts the shared CRUD router with each entity's models.
-- `src/controllers/` - shared CRUD handlers (`utils/crud.js`) plus per-entity overrides.
-- `src/utils/` - OpenAPI generator, Prisma client, CRUD factory and router, validation and error middleware, event bus.
-- `scripts/prepareDb.js` - starts the needed DB container and applies migrations.
-- `tests/` - integration tests (`supertest`, run against the test DB).
+```mermaid
+flowchart LR
+  Client([Client])
+  subgraph Server["Node.js instance"]
+    App["app.js<br/>Express routes"]
+    Socket["socket/<br/>Socket.io"]
+    Bus{{eventBus}}
+    Worker["queue.js<br/>BullMQ worker"]
+  end
+  DB[(PostgreSQL)]
+  Redis[(Redis)]
+
+  Client -- HTTP --> App
+  Client <-- WebSocket --> Socket
+  App -- Prisma --> DB
+  App -- entityChanged, notification --> Bus
+  Bus --> Socket
+  Bus -- jobs --> Worker
+  Socket -- events table --> DB
+  Socket -- adapter --> Redis
+  App -- list cache --> Redis
+  Worker --> Redis
+```
+
+## Deployment
+`render.yaml` is a Render Blueprint: a free web service and a free Key Value (Redis) instance. PostgreSQL is hosted on Neon.
+Set `DATABASE_URL`, `CORS_ORIGIN`, `APP_URL` and `SMTP_*` in the Render dashboard; `JWT_SECRET` and `METRICS_TOKEN` are generated, `REDIS_URL` comes from the Key Value service. Migrations run on every start.
+Autoscaling needs a paid plan: uncomment the `scaling` block in `render.yaml`.

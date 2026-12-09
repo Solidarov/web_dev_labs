@@ -454,7 +454,11 @@ module.exports = (resources) => {
 
   return {
     openapi: '3.0.3',
-    info: { title: 'Booking API', version: '1.0.0' },
+    info: {
+      title: 'Booking API',
+      version: '1.0.0',
+      description: 'Real-time events (Socket.io) are described in the README (API documentation).',
+    },
     components: {
       securitySchemes: { bearerAuth: { type: 'http', scheme: 'bearer', bearerFormat: 'JWT' } },
       schemas: {

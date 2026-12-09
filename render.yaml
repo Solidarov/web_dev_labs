@@ -1,0 +1,55 @@
+# Render Blueprint: web service + Key Value (Redis). PostgreSQL is external (Neon), see DATABASE_URL.
+services:
+  - type: web
+    name: booking-api
+    runtime: node
+    plan: free
+    # prisma CLI is a devDependency; postinstall runs `prisma generate`
+    buildCommand: npm ci --include=dev
+    # The free plan has no preDeployCommand, so migrations run on start
+    startCommand: npx prisma migrate deploy && node src/server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: JWT_SECRET
+        generateValue: true
+      - key: METRICS_TOKEN
+        generateValue: true
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: booking-redis
+          property: connectionString
+      # Set in the Render dashboard (not stored in the repo)
+      - key: DATABASE_URL
+        sync: false
+      - key: CORS_ORIGIN
+        sync: false
+      - key: APP_URL
+        sync: false
+      - key: SMTP_HOST
+        sync: false
+      - key: SMTP_USER
+        sync: false
+      - key: SMTP_PASS
+        sync: false
+      - key: MAIL_FROM
+        sync: false
+      # Neon free allows a limited number of connections; keep instances x pool under it
+      - key: DB_POOL_MAX
+        value: '5'
+    # Autoscaling (paid plans only):
+    # scaling:
+    #   minInstances: 1
+    #   maxInstances: 3
+    #   targetCPUPercent: 70
+    #   targetMemoryPercent: 80
+
+  - type: keyvalue
+    name: booking-redis
+    plan: free
+    # BullMQ needs noeviction: evicted job keys would break the queue
+    maxmemoryPolicy: noeviction
+    # Empty list: reachable only from services in this Render account (internal URL)
+    ipAllowList: []
