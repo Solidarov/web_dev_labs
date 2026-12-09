@@ -28,13 +28,11 @@ module.exports = (
   list: async (req, res, next) => {
     try {
       const { query } = req;
-      const cached = cache ? await cacheStore.getList(model, query) : {};
-      if (cached.hit) return res.set('X-Cache', 'HIT').type('json').send(cached.hit);
       const page = Math.max(1, parseInt(query.page) || 1);
       const limit = Math.min(100, Math.max(1, parseInt(query.limit) || 10));
       const field = z.enum(sort).default(sort[0]).parse(query.sort);
       const order = z.enum(['asc', 'desc']).default('asc').parse(query.order);
-      const q = z.string().optional().parse(query.q);
+      const q = z.string().max(100).optional().parse(query.q);
       const where = {
         AND: [
           scope(req),
@@ -46,6 +44,10 @@ module.exports = (
             .map(([key, filter]) => filter(query[key])),
         ],
       };
+      // Key from the validated parameters only (filters were parsed while building `where`)
+      const params = [page, limit, field, order, q, ...Object.keys(filters).map((k) => query[k])];
+      const cached = cache ? await cacheStore.getList(model, JSON.stringify(params)) : {};
+      if (cached.hit) return res.set('X-Cache', 'HIT').type('json').send(cached.hit);
       const [data, total] = await prisma.$transaction([
         prisma[model].findMany({
           where,

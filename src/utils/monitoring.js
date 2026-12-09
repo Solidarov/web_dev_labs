@@ -1,8 +1,10 @@
+const crypto = require('node:crypto');
 const { Router } = require('express');
 const client = require('prom-client');
 const prisma = require('./prisma');
 const redis = require('./redis');
 const { queue } = require('./queue');
+const withTimeout = require('./timeout');
 
 const register = new client.Registry();
 client.collectDefaultMetrics({ register });
@@ -32,8 +34,9 @@ new client.Gauge({
   labelNames: ['state'],
   registers: [register],
   async collect() {
-    const counts = await queue.getJobCounts(...jobStates);
-    jobStates.forEach((state) => this.set({ state }, counts[state]));
+    // Skipped while Redis is down, so /metrics still answers
+    const counts = await withTimeout(queue.getJobCounts(...jobStates)).catch(() => null);
+    if (counts) jobStates.forEach((state) => this.set({ state }, counts[state]));
   },
 });
 
@@ -63,13 +66,15 @@ const requestMetrics = (req, res, next) => {
 
 // A hung dependency fails the check instead of hanging it
 const check = (promise) =>
-  Promise.race([
-    promise,
-    new Promise((_, reject) => setTimeout(reject, 2000, new Error('timeout')).unref()),
-  ]).then(
+  withTimeout(promise).then(
     () => 'ok',
     () => 'down',
   );
+
+const sameSecret = (a, b) => {
+  const [x, y] = [Buffer.from(a), Buffer.from(b)];
+  return x.length === y.length && crypto.timingSafeEqual(x, y);
+};
 
 const router = Router();
 
@@ -79,10 +84,11 @@ router.get('/health', async (req, res) => {
   res.status(503).json({ status: 'error', error: 'Service unavailable', db, redis: cache });
 });
 
-// Open locally; with METRICS_TOKEN set, scrapers must send it as a Bearer token
+// Open locally; with METRICS_TOKEN set (required in production) scrapers send it as a Bearer token
 router.get('/metrics', async (req, res, next) => {
   const token = process.env.METRICS_TOKEN;
-  if (token && req.headers.authorization !== `Bearer ${token}`)
+  const locked = token || process.env.NODE_ENV === 'production';
+  if (locked && !(token && sameSecret(req.headers.authorization ?? '', `Bearer ${token}`)))
     return res.status(401).json({ error: 'Unauthorized' });
   try {
     res.type(register.contentType).send(await register.metrics());

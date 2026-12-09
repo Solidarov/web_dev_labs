@@ -7,6 +7,7 @@ const knownErrors = {
   LIMIT_FILE_SIZE: [413, 'File too large'],
   UNSUPPORTED_FILE_TYPE: [400, 'Unsupported file type'],
   ENOENT: [404, 'Not found'],
+  TIMEOUT: [503, 'Service unavailable'],
 };
 
 module.exports = (err, req, res, _next) => {

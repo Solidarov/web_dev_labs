@@ -29,7 +29,7 @@ const { limiter } = require('../src/utils/rateLimit');
 const eventBus = require('../src/utils/eventBus');
 const { sendResetEmail } = require('../src/utils/mailer');
 const redis = require('../src/utils/redis');
-const { closeQueue, handlers } = require('../src/utils/queue');
+const { closeQueue, handlers, queue } = require('../src/utils/queue');
 
 after(async () => {
   await closeQueue();
@@ -912,4 +912,43 @@ test('GET /metrics requires METRICS_TOKEN when it is set', async () => {
   } finally {
     delete process.env.METRICS_TOKEN;
   }
+});
+
+test('GET /metrics is closed in production without METRICS_TOKEN', async () => {
+  const env = process.env.NODE_ENV;
+  process.env.NODE_ENV = 'production';
+  try {
+    assert.strictEqual((await request(app).get('/metrics')).status, 401);
+  } finally {
+    process.env.NODE_ENV = env;
+  }
+});
+
+test('the list cache key ignores unknown query params; q is length-limited', async () => {
+  const name = `keyed-${unique()}`;
+  const first = await request(app).get(`/resources?q=${name}&x=${unique()}`);
+  assert.strictEqual(first.headers['x-cache'], 'MISS');
+  const second = await request(app).get(`/resources?q=${name}&x=${unique()}`);
+  assert.strictEqual(second.headers['x-cache'], 'HIT');
+  const long = await request(app).get(`/resources?q=${'a'.repeat(101)}`);
+  assert.strictEqual(long.status, 400);
+});
+
+test('a user with notifications can be deleted (notifications cascade)', async () => {
+  const { auth } = await makeAdmin();
+  const { user } = await makeUser();
+  await prisma.notification.create({ data: { userId: user.id, message: 'bye' } });
+  await request(app).delete(`/users/${user.id}`).set('Authorization', auth).expect(204);
+  assert.strictEqual(await prisma.notification.count({ where: { userId: user.id } }), 0);
+});
+
+test('POST /notifications answers 503 when the queue does not respond', async (t) => {
+  t.mock.method(queue, 'add', () => new Promise(() => {}));
+  const { auth } = await makeAdmin();
+  const res = await request(app)
+    .post('/notifications')
+    .set('Authorization', auth)
+    .send({ message: 'hello', role: 'user' });
+  assert.strictEqual(res.status, 503);
+  assert.deepStrictEqual(res.body, { error: 'Service unavailable' });
 });

@@ -30,11 +30,13 @@ const sendResetEmail = async ({ email, token }) => {
 
 handlers.resetEmail = sendResetEmail;
 
-// Sent by the worker with retries; the token stays in Redis only until the job completes
+// Sent by the worker with retries; the job (and the token in it) is removed once it ends either way
 eventBus.on('passwordResetRequested', (data) =>
-  enqueue('resetEmail', data, { attempts: 3, backoff: { type: 'exponential', delay: 5000 } }).catch(
-    (err) => console.error('Password reset email not queued:', err.message),
-  ),
+  enqueue('resetEmail', data, {
+    attempts: 3,
+    backoff: { type: 'exponential', delay: 5000 },
+    removeOnFail: true,
+  }).catch((err) => console.error('Password reset email not queued:', err.message)),
 );
 
 module.exports = { sendResetEmail };

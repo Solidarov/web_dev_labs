@@ -7,13 +7,11 @@ const VERSION_KEY = 'cache:version';
 // Cache errors never break a request: they are logged and treated as a miss
 const logError = (err) => console.error('Cache error:', err.message);
 
-const normalize = (query) =>
-  new URLSearchParams(Object.entries(query).sort(([a], [b]) => a.localeCompare(b))).toString();
-
-const getList = async (model, query) => {
+// params: the parsed list parameters only, so unknown query params cannot create new keys
+const getList = async (model, params) => {
   try {
     const version = (await redis.get(VERSION_KEY)) ?? 0;
-    const key = `cache:list:${model}:v${version}:${normalize(query)}`;
+    const key = `cache:list:${model}:v${version}:${params}`;
     return { key, hit: await redis.get(key) };
   } catch (err) {
     logError(err);

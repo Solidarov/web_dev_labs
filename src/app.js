@@ -19,6 +19,8 @@ require('./utils/mailer'); // registers the email listeners on eventBus
 require('./utils/notify'); // registers the notification triggers on eventBus
 
 const app = express();
+// Render (like most PaaS) sits behind one proxy: use the client IP from X-Forwarded-For for rate limits
+app.set('trust proxy', 1);
 
 app.use(helmet());
 app.use(cors({ origin: process.env.CORS_ORIGIN }));

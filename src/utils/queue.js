@@ -1,9 +1,10 @@
 const { Queue, Worker } = require('bullmq');
 const redis = require('./redis');
 const prisma = require('./prisma');
+const withTimeout = require('./timeout');
 
-// BullMQ needs maxRetriesPerRequest: null for the worker's blocking commands
-const connection = redis.duplicate({ maxRetriesPerRequest: null });
+// BullMQ needs maxRetriesPerRequest: null and no commandTimeout for the worker's blocking commands
+const connection = redis.duplicate({ maxRetriesPerRequest: null, commandTimeout: undefined });
 const queue = new Queue('jobs', {
   connection,
   defaultJobOptions: { removeOnComplete: true, removeOnFail: 100 },
@@ -20,7 +21,8 @@ const handlers = {
   },
 };
 
-const enqueue = (name, data, opts) => queue.add(name, data, opts);
+// That connection waits for Redis forever, so callers get a bounded wait instead
+const enqueue = (name, data, opts) => withTimeout(queue.add(name, data, opts));
 
 let worker;
 

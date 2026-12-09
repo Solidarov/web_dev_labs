@@ -6,6 +6,15 @@ const { startWorker, closeQueue } = require('./utils/queue');
 
 const port = process.env.PORT || process.env.SERVER_PORT || 3000;
 
+// A missing or example JWT secret would let anyone forge admin tokens
+if (
+  process.env.NODE_ENV === 'production' &&
+  [undefined, '', 'change-me'].includes(process.env.JWT_SECRET)
+) {
+  console.error('JWT_SECRET must be set to a strong secret in production');
+  process.exit(1);
+}
+
 prisma.$queryRaw`SELECT 1`
   .then(() => {
     console.log('Database connected');

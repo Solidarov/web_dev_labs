@@ -200,7 +200,17 @@ test('booking events reach the resource room, the owner and admins only', async 
   );
   const res = await book(owner.auth, resource.id);
   assert.strictEqual(res.status, 201);
-  for (const event of await events) assert.strictEqual(event.data.id, res.body.id);
+  const [watched, own, admins] = await events;
+  for (const event of [watched, own, admins]) assert.strictEqual(event.data.id, res.body.id);
+  // The resource room only learns the slot; the owner and admins get the full booking
+  assert.deepStrictEqual(Object.keys(watched.data).sort(), [
+    'endTime',
+    'id',
+    'resourceId',
+    'startTime',
+  ]);
+  assert.strictEqual(own.data.userId, owner.user.id);
+  assert.strictEqual(admins.data.userId, owner.user.id);
   await assertNotReceived(outsider.socket, 'booking:created', `user:${outsider.user.id}`);
 });
 
@@ -251,6 +261,7 @@ test('events:sync replays only the missed events the socket may see', async () =
     [['booking:created', body.id]],
   );
   assert.ok(events[0].seq > lastSeq);
+  assert.strictEqual(events[0].data.userId, undefined, 'replay keeps the reduced payload');
 });
 
 test('events:sync rejects an invalid since', async () => {
@@ -348,7 +359,7 @@ test('owners changing their own booking get no high-priority notification', asyn
   assert.strictEqual(high, 0);
 });
 
-test('changing the password sends a high-priority security notification', async () => {
+test('changing the password disconnects the user and stores a security notification', async () => {
   const user = await prisma.user.create({
     data: {
       email: `ws-${unique()}@test.com`,
@@ -358,13 +369,27 @@ test('changing the password sends a high-priority security notification', async 
   });
   const socket = await client(signAccessToken(user));
   await once(socket, 'connect');
-  const received = waitFor(socket, 'notification', (n) => n.type === 'security');
+  const { _max } = await prisma.event.aggregate({ _max: { seq: true } });
+  const lastSeq = _max.seq ?? 0;
+  const disconnected = once(socket, 'disconnect');
   await request(app)
     .patch('/auth/password')
     .set('Authorization', `Bearer ${signAccessToken(user)}`)
     .send({ currentPassword: 'password123', newPassword: 'newpassword1' })
     .expect(200);
-  assert.strictEqual((await received).data.priority, 'high');
+  assert.strictEqual((await disconnected)[0], 'io server disconnect');
+
+  await storedEvent({
+    name: 'notification',
+    seq: { gt: lastSeq },
+    rooms: { has: `user:${user.id}` },
+  });
+  socket.connect();
+  await once(socket, 'connect');
+  const { events } = await socket.emitWithAck('events:sync', lastSeq);
+  const security = events.find((e) => e.name === 'notification');
+  assert.strictEqual(security.data.type, 'security');
+  assert.strictEqual(security.data.priority, 'high');
 });
 
 test('a notification missed while offline is returned by events:sync', async () => {
@@ -393,4 +418,23 @@ test('GET /metrics counts open socket connections', async () => {
   const res = await request(app).get('/metrics');
   const count = Number(res.text.match(/^ws_connections (\d+)/m)[1]);
   assert.ok(count >= 1);
+});
+
+test('a non-function ack from the client does not crash the server', async () => {
+  const { socket } = await connected();
+  socket.emit('room:join', 'x', 1);
+  socket.emit('room:leave', `resource:${crypto.randomUUID()}`, 'not-a-function');
+  socket.emit('events:sync', 'abc', 1);
+  socket.emit('events:sync', 0, 1);
+  socket.emit('presence:list', 1);
+  await tick();
+  assert.ok((await socket.emitWithAck('presence:list')).users);
+});
+
+test('a user may open at most 5 sockets', async () => {
+  const user = await makeUser();
+  const token = signAccessToken(user);
+  for (let i = 0; i < 5; i++) await once(await client(token), 'connect');
+  const [err] = await once(await client(token), 'connect_error');
+  assert.strictEqual(err.message, 'too many connections');
 });

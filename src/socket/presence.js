@@ -1,5 +1,6 @@
 // Presence is derived from the adapter (fetchSockets), so it stays correct across server instances.
 // Events are ephemeral and not stored in the Event table.
+const { reply } = require('./events');
 
 const userSockets = (io, userId) => io.in(`user:${userId}`).fetchSockets();
 
@@ -14,12 +15,13 @@ const announce = (io, userId, online) => async () => {
 };
 
 const list = (io) => async (ack) => {
+  ack = reply(ack);
   try {
     const sockets = await io.fetchSockets();
-    ack?.({ users: [...new Set(sockets.map((s) => s.data.userId))] });
+    ack({ users: [...new Set(sockets.map((s) => s.data.userId))] });
   } catch (err) {
     console.error(err);
-    ack?.({ error: 'Internal error' });
+    ack({ error: 'Internal error' });
   }
 };
 
