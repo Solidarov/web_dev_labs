@@ -7,6 +7,7 @@ module.exports = crud(
   {
     search: ['name', 'description'],
     sort: ['name'],
+    cache: true,
     filters: { categoryId: (id) => ({ categories: { some: { id: z.uuid().parse(id) } } }) },
   },
 );

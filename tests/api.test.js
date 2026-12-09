@@ -807,3 +807,65 @@ test('GET /bookings items include the resource name (eager loaded)', async () =>
   assert.strictEqual(res.status, 200);
   assert.deepStrictEqual(res.body.data[0].resource, { id: resource.id, name: resource.name });
 });
+
+test('resource list is cached in redis and invalidated on writes', async () => {
+  const { auth } = await makeAdmin();
+  const name = `cached-${unique()}`;
+  const category = await request(app)
+    .post('/categories')
+    .set('Authorization', auth)
+    .send({ name: `${name}-cat` });
+  await request(app)
+    .post('/resources')
+    .set('Authorization', auth)
+    .send({ name, categories: { connect: [{ id: category.body.id }] } });
+  const list = () => request(app).get(`/resources?q=${name}`);
+
+  const miss = await list();
+  assert.strictEqual(miss.headers['x-cache'], 'MISS');
+  const hit = await list();
+  assert.strictEqual(hit.headers['x-cache'], 'HIT');
+  assert.deepStrictEqual(hit.body, miss.body);
+
+  // A new resource invalidates cached lists
+  await request(app)
+    .post('/resources')
+    .set('Authorization', auth)
+    .send({ name: `${name}-2` });
+  const afterCreate = await list();
+  assert.strictEqual(afterCreate.headers['x-cache'], 'MISS');
+  assert.strictEqual(afterCreate.body.meta.total, 2);
+
+  // A category rename invalidates resource lists too (they embed categories)
+  await list();
+  await request(app)
+    .patch(`/categories/${category.body.id}`)
+    .set('Authorization', auth)
+    .send({ name: `${name}-renamed` });
+  const afterRename = await list();
+  assert.strictEqual(afterRename.headers['x-cache'], 'MISS');
+  const resource = afterRename.body.data.find((r) => r.name === name);
+  assert.strictEqual(resource.categories[0].name, `${name}-renamed`);
+});
+
+test('lists of scoped models are not cached', async () => {
+  const { auth } = await makeUser();
+  const res = await request(app).get('/bookings').set('Authorization', auth);
+  assert.strictEqual(res.status, 200);
+  assert.strictEqual(res.headers['x-cache'], undefined);
+});
+
+test('resource list falls back to the DB when redis fails', async () => {
+  const originalGet = redis.get;
+  redis.get = () => Promise.reject(new Error('redis down'));
+  const originalError = console.error;
+  console.error = () => {};
+  try {
+    const res = await request(app).get(`/resources?q=fallback-${unique()}`);
+    assert.strictEqual(res.status, 200);
+    assert.deepStrictEqual(res.body.data, []);
+  } finally {
+    redis.get = originalGet;
+    console.error = originalError;
+  }
+});
