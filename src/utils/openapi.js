@@ -415,6 +415,43 @@ module.exports = (resources) => {
     for (const op of Object.values(ops))
       if (op.responses) op.responses = { ...op.responses, ...pick(429, 500) };
 
+  // Monitoring is mounted before the rate limiter, so it never returns 429
+  const health = { status: 'ok', db: 'ok', redis: 'ok' };
+  paths['/health'] = {
+    get: {
+      tags: ['monitoring'],
+      summary: 'Health check of the server, database and Redis',
+      responses: {
+        200: ok('All dependencies are reachable', health),
+        503: error('A dependency is down', {
+          status: 'error',
+          error: 'Service unavailable',
+          db: 'ok',
+          redis: 'down',
+        }),
+      },
+    },
+  };
+  paths['/metrics'] = {
+    get: {
+      tags: ['monitoring'],
+      summary: 'Prometheus metrics (Bearer METRICS_TOKEN when it is set)',
+      security: [{ bearerAuth: [] }],
+      responses: {
+        200: {
+          description: 'Metrics in Prometheus text format',
+          content: {
+            'text/plain': {
+              example:
+                'http_requests_total{method="GET",route="/resources",status="200"} 3\nws_connections 2',
+            },
+          },
+        },
+        ...pick(401, 500),
+      },
+    },
+  };
+
   return {
     openapi: '3.0.3',
     info: { title: 'Booking API', version: '1.0.0' },

@@ -6,6 +6,7 @@ const { verifyAccessToken } = require('../utils/auth');
 const eventBus = require('../utils/eventBus');
 const { onEntityChanged, onNotification, sync } = require('./events');
 const { trackPresence } = require('./presence');
+const { wsConnections } = require('../utils/monitoring');
 
 const limit = Number(process.env.WS_RATE_LIMIT) || 30;
 const windowMs = Number(process.env.WS_RATE_WINDOW_MS) || 10000;
@@ -75,7 +76,11 @@ const initSocket = (httpServer) => {
       },
       Math.min(exp * 1000 - Date.now(), 2 ** 31 - 1),
     );
-    socket.on('disconnect', () => clearTimeout(expiry));
+    wsConnections.inc();
+    socket.on('disconnect', () => {
+      clearTimeout(expiry);
+      wsConnections.dec();
+    });
 
     socket.use(rateLimit());
     socket.on('error', (err) => socket.emit('ws:error', { error: err.message }));

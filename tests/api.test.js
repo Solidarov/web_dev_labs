@@ -2,6 +2,7 @@ require('dotenv/config');
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 process.env.REDIS_URL = process.env.TEST_REDIS_URL || 'redis://localhost:6380';
 process.env.JWT_SECRET ??= 'test-secret';
+process.env.LOG_REQUESTS = 'false';
 // Uploads go to a temp dir, and a tiny size limit makes the 413 case cheap to test
 process.env.UPLOAD_DIR = require('node:path').join(
   require('node:os').tmpdir(),
@@ -867,5 +868,48 @@ test('resource list falls back to the DB when redis fails', async () => {
   } finally {
     redis.get = originalGet;
     console.error = originalError;
+  }
+});
+
+test('GET /health reports db and redis, 503 when one is down', async () => {
+  const res = await request(app).get('/health');
+  assert.strictEqual(res.status, 200);
+  assert.deepStrictEqual(res.body, { status: 'ok', db: 'ok', redis: 'ok' });
+
+  const originalPing = redis.ping;
+  redis.ping = () => Promise.reject(new Error('redis down'));
+  try {
+    const down = await request(app).get('/health');
+    assert.strictEqual(down.status, 503);
+    assert.strictEqual(down.body.redis, 'down');
+    assert.strictEqual(down.body.db, 'ok');
+    assert.ok(down.body.error);
+  } finally {
+    redis.ping = originalPing;
+  }
+});
+
+test('GET /metrics exposes request, queue and default metrics', async () => {
+  await request(app).get('/resources');
+  await request(app).get(`/resources/${'0'.repeat(8)}-0000-4000-8000-${'0'.repeat(12)}`);
+  const res = await request(app).get('/metrics');
+  assert.strictEqual(res.status, 200);
+  assert.match(res.headers['content-type'], /text\/plain/);
+  assert.match(res.text, /http_requests_total\{method="GET",route="\/resources",status="200"\}/);
+  // Route patterns, never raw ids, as labels
+  assert.match(res.text, /route="\/resources\/:id",status="404"/);
+  assert.match(res.text, /http_request_duration_seconds_bucket/);
+  assert.match(res.text, /queue_jobs\{state="waiting"\}/);
+  assert.match(res.text, /process_cpu_user_seconds_total/);
+});
+
+test('GET /metrics requires METRICS_TOKEN when it is set', async () => {
+  process.env.METRICS_TOKEN = 'metrics-secret';
+  try {
+    assert.strictEqual((await request(app).get('/metrics')).status, 401);
+    const ok = await request(app).get('/metrics').set('Authorization', 'Bearer metrics-secret');
+    assert.strictEqual(ok.status, 200);
+  } finally {
+    delete process.env.METRICS_TOKEN;
   }
 });

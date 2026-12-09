@@ -46,4 +46,4 @@ const closeQueue = async () => {
   await connection.quit();
 };
 
-module.exports = { handlers, enqueue, startWorker, closeQueue };
+module.exports = { queue, handlers, enqueue, startWorker, closeQueue };

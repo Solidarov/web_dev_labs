@@ -14,6 +14,7 @@ const buildSpec = require('./utils/openapi');
 const errorHandler = require('./utils/errorHandler');
 const { globalLimiter } = require('./utils/rateLimit');
 const actionLog = require('./utils/actionLog');
+const monitoring = require('./utils/monitoring');
 require('./utils/mailer'); // registers the email listeners on eventBus
 require('./utils/notify'); // registers the notification triggers on eventBus
 
@@ -21,6 +22,9 @@ const app = express();
 
 app.use(helmet());
 app.use(cors({ origin: process.env.CORS_ORIGIN }));
+app.use(monitoring.requestMetrics);
+// Before the rate limiter, so frequent health checks and scrapes never get 429
+app.use(monitoring.router);
 app.use(globalLimiter);
 app.use(actionLog);
 app.use(express.json());

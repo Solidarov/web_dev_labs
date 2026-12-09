@@ -2,6 +2,7 @@ require('dotenv/config');
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 process.env.REDIS_URL = process.env.TEST_REDIS_URL || 'redis://localhost:6380';
 process.env.JWT_SECRET ??= 'test-secret';
+process.env.LOG_REQUESTS = 'false';
 process.env.RATE_LIMIT = '10000';
 process.env.AUTH_RATE_LIMIT = '10000';
 // Never send real email: an empty SMTP_HOST makes the mailer use nodemailer's jsonTransport

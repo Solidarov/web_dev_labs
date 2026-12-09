@@ -2,6 +2,7 @@ require('dotenv/config');
 process.env.DATABASE_URL = process.env.TEST_DATABASE_URL;
 process.env.REDIS_URL = process.env.TEST_REDIS_URL || 'redis://localhost:6380';
 process.env.JWT_SECRET ??= 'test-secret';
+process.env.LOG_REQUESTS = 'false';
 process.env.WS_RATE_LIMIT = '10';
 process.env.SMTP_HOST = '';
 
@@ -385,4 +386,11 @@ test('a notification missed while offline is returned by events:sync', async () 
   const missed = events.find((e) => e.name === 'notification');
   assert.strictEqual(missed.data.userId, owner.user.id);
   assert.strictEqual(missed.data.message, 'Booking confirmed');
+});
+
+test('GET /metrics counts open socket connections', async () => {
+  await connected();
+  const res = await request(app).get('/metrics');
+  const count = Number(res.text.match(/^ws_connections (\d+)/m)[1]);
+  assert.ok(count >= 1);
 });
