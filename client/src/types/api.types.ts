@@ -1,0 +1,55 @@
+// Shapes of our API's responses. Dates are UTC strings in ISO format
+
+export interface User {
+  id: string;
+  name: string;
+  email: string;
+  role: 'user' | 'admin';
+  createdAt: string;
+}
+
+export interface Category {
+  id: string;
+  name: string;
+}
+
+export interface Resource {
+  id: string;
+  name: string;
+  description: string | null;
+  categories: Category[];
+}
+
+export interface Attachment {
+  id: string;
+  originalName: string;
+  mimetype: string;
+  size: number;
+  uploadedAt: string;
+}
+
+export interface Booking {
+  id: string;
+  userId: string;
+  resourceId: string;
+  startTime: string;
+  endTime: string;
+  attachments: Attachment[] | null;
+  resource: Pick<Resource, 'id' | 'name'>;
+}
+
+export interface PaginatedResponse<T> {
+  data: T[];
+  meta: {
+    page: number;
+    limit: number;
+    total: number;
+    totalPages: number;
+  };
+}
+
+// `details` comes with validation errors: what is wrong and in which field
+export interface ApiError {
+  error: string;
+  details?: { path: (string | number)[]; message: string }[];
+}

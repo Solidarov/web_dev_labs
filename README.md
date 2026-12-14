@@ -2,6 +2,8 @@
 
 Booking service with a REST API and real-time updates: Node.js, Express 5, Prisma 7, PostgreSQL, Redis, Socket.io, BullMQ.
 
+The web client (React, TypeScript) is in [client/](client/README.md).
+
 ## Setup
 ```
 cp .env.example .env
