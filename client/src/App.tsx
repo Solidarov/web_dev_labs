@@ -1,5 +1,19 @@
-import { APP_NAME } from '@/constants/app';
+import { BrowserRouter, Route, Routes } from 'react-router';
+import Layout from '@/components/layout/Layout';
+import AboutPage from '@/pages/AboutPage';
+import HomePage from '@/pages/HomePage';
+import NotFoundPage from '@/pages/NotFoundPage';
 
 export default function App() {
-  return <h1 className="p-4 text-3xl font-bold text-primary-600">{APP_NAME}</h1>;
+  return (
+    <BrowserRouter>
+      <Routes>
+        <Route path="/" element={<Layout />}>
+          <Route index element={<HomePage />} />
+          <Route path="about" element={<AboutPage />} />
+          <Route path="*" element={<NotFoundPage />} />
+        </Route>
+      </Routes>
+    </BrowserRouter>
+  );
 }

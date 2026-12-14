@@ -5,6 +5,7 @@ Web client for the booking service: a single-page app that works with the [Booki
 ## Technologies
 
 - React 19, TypeScript 6
+- React Router 8
 - Vite 8
 - Tailwind CSS 4
 - ESLint, Prettier
