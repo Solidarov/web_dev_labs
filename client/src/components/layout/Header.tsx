@@ -1,4 +1,5 @@
 import { Link, NavLink } from 'react-router';
+import Button from '@/components/common/Button';
 import { APP_NAME } from '@/constants/app';
 import { NAV_LINKS } from '@/constants/navigation';
 import { useTheme } from '@/hooks/useTheme';
@@ -29,13 +30,9 @@ export default function Header() {
               </NavLink>
             ))}
           </nav>
-          <button
-            type="button"
-            onClick={toggleTheme}
-            className="cursor-pointer rounded border border-gray-300 px-3 py-1 text-sm hover:bg-gray-100 dark:border-gray-600 dark:hover:bg-gray-800"
-          >
+          <Button variant="secondary" size="sm" onClick={toggleTheme}>
             {theme === 'dark' ? 'Світла тема' : 'Темна тема'}
-          </button>
+          </Button>
         </div>
       </div>
     </header>
