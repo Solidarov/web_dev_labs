@@ -7,7 +7,7 @@ const set = z.object({ set: ids });
 
 const base = z.object({
   name: z.string().min(1),
-  description: z.string().optional(),
+  description: z.string().max(5000).optional(),
   categories: connect.optional(),
 });
 

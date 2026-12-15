@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useId } from 'react';
+import { lazy, Suspense, useId } from 'react';
 import { Controller, useForm } from 'react-hook-form';
 import toast from 'react-hot-toast';
 import { Link, useNavigate, useParams } from 'react-router';
@@ -17,6 +17,9 @@ import { queryClient } from '@/services/queryClient';
 import { createResource, getResource, updateResource } from '@/services/resourceService';
 import type { Resource } from '@/types/api.types';
 import { getErrorMessage } from '@/utils/errors';
+
+// Tiptap is large: it loads in its own chunk, only on this form
+const RichTextEditor = lazy(() => import('@/components/editor/RichTextEditor'));
 
 // One form for create and edit; `resource` is the loaded record when editing
 function ResourceForm({ resource }: { resource?: Resource }) {
@@ -67,18 +70,23 @@ function ResourceForm({ resource }: { resource?: Resource }) {
       {errors.root?.message && <ErrorMessage message={errors.root.message} />}
       <FormField label="Назва" maxLength={100} error={errors.name?.message} {...register('name')} />
       <div>
-        <label htmlFor={descriptionId} className="mb-1 block font-medium">
+        <p id={descriptionId} className="mb-1 font-medium">
           Опис
-        </label>
-        <textarea
-          id={descriptionId}
-          rows={4}
-          maxLength={1000}
-          aria-invalid={errors.description ? true : undefined}
-          aria-describedby={errors.description ? `${descriptionId}-error` : undefined}
-          className="w-full rounded border border-gray-500 px-3 py-2 focus:outline-2 focus:outline-primary-500 dark:bg-gray-800"
-          {...register('description')}
-        />
+        </p>
+        <Suspense fallback={<Skeleton className="h-44" />}>
+          <Controller
+            name="description"
+            control={control}
+            render={({ field }) => (
+              <RichTextEditor
+                value={field.value}
+                onChange={field.onChange}
+                labelId={descriptionId}
+                errorId={`${descriptionId}-error`}
+              />
+            )}
+          />
+        </Suspense>
         {errors.description && (
           <p id={`${descriptionId}-error`} className="mt-1 text-sm text-red-700 dark:text-red-400">
             {errors.description.message}

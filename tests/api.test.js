@@ -829,6 +829,33 @@ test('PATCH /resources categories: set replaces them, cached lists follow, bad i
   assert.deepStrictEqual((await listed()).categories, []);
 });
 
+test('resource description: 5000 characters accepted, 5001 rejected on create and update', async () => {
+  const { auth } = await makeAdmin();
+  const as = (req) => req.set('Authorization', auth);
+  const max = 'a'.repeat(5000);
+  const created = await as(request(app).post('/resources')).send({
+    name: `Long ${unique()}`,
+    description: max,
+  });
+  assert.strictEqual(created.status, 201);
+  assert.strictEqual(created.body.description, max);
+
+  const tooLong = `${max}a`;
+  const post = await as(request(app).post('/resources')).send({
+    name: `Long ${unique()}`,
+    description: tooLong,
+  });
+  assert.strictEqual(post.status, 400);
+  assert.strictEqual(post.body.error, 'Validation failed');
+  const patch = await as(request(app).patch(`/resources/${created.body.id}`)).send({
+    description: tooLong,
+  });
+  assert.strictEqual(patch.status, 400);
+  assert.strictEqual(patch.body.error, 'Validation failed');
+  const stored = await prisma.resource.findUnique({ where: { id: created.body.id } });
+  assert.strictEqual(stored.description, max);
+});
+
 test('resource list falls back to the DB when redis fails', async (t) => {
   t.mock.method(redis, 'get', () => Promise.reject(new Error('redis down')));
   t.mock.method(console, 'error', () => {});

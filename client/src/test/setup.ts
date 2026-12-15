@@ -20,3 +20,10 @@ Object.defineProperty(navigator, 'locks', {
     },
   },
 });
+
+// jsdom has no ResizeObserver; Headless UI's popups only use it to follow layout changes
+globalThis.ResizeObserver = class {
+  observe() {}
+  unobserve() {}
+  disconnect() {}
+};

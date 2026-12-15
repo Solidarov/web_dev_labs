@@ -8,6 +8,7 @@ import { APP_NAME } from '@/constants/app';
 import { getResources } from '@/services/resourceService';
 import type { Resource } from '@/types/api.types';
 import { getErrorMessage } from '@/utils/errors';
+import { htmlToText } from '@/utils/richText';
 
 function ResourceList({ resources }: { resources: Resource[] }) {
   if (resources.length === 0) return <p>Тут поки що нічого немає.</p>;
@@ -23,7 +24,7 @@ function ResourceList({ resources }: { resources: Resource[] }) {
               className="block h-full rounded-lg hover:shadow-md focus-visible:shadow-md"
             >
               <Card title={name} className="h-full">
-                {description && <p>{description}</p>}
+                {description && <p className="line-clamp-3">{htmlToText(description)}</p>}
                 {categories.length > 0 && (
                   <div className="mt-3 flex flex-wrap gap-2">
                     {categories.map((category) => (

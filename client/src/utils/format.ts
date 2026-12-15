@@ -32,3 +32,13 @@ export function formatDuration(start: string, end: string) {
 export function isPast(value: string) {
   return new Date(value) <= new Date();
 }
+
+// A day picked in a calendar (local midnight) as a date filter's day ('2026-12-15')
+export function toDay(date: Date) {
+  return toDateTimeInput(date.toISOString()).slice(0, 10);
+}
+
+// A date filter's day as the local midnight a calendar shows it on
+export function fromDay(day: string) {
+  return new Date(`${day}T00:00`);
+}

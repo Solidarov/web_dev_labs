@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import toast from 'react-hot-toast';
 import { Link, useNavigate, useParams } from 'react-router';
 import Badge from '@/components/common/Badge';
@@ -8,11 +8,14 @@ import Button from '@/components/common/Button';
 import { buttonClass } from '@/components/common/buttonClass';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
 import QueryError from '@/components/common/QueryError';
-import { DetailSkeleton } from '@/components/common/Skeleton';
+import Skeleton, { DetailSkeleton } from '@/components/common/Skeleton';
 import { deleteResource, getResource } from '@/services/resourceService';
 import { queryClient } from '@/services/queryClient';
 import { useAuthStore } from '@/stores/authStore';
 import { getErrorMessage } from '@/utils/errors';
+
+// Tiptap is large: it loads in its own chunk, only when a description is shown
+const RichTextView = lazy(() => import('@/components/editor/RichTextView'));
 
 export default function ResourceDetailPage() {
   const { id = '' } = useParams();
@@ -71,7 +74,11 @@ export default function ResourceDetailPage() {
       <Breadcrumbs items={[...crumbs, { label: data.name }]} />
       <h1 className="text-3xl font-bold wrap-anywhere">{data.name}</h1>
       {data.description && (
-        <p className="mt-4 whitespace-pre-line wrap-anywhere">{data.description}</p>
+        <div className="mt-4">
+          <Suspense fallback={<Skeleton className="h-16" />}>
+            <RichTextView html={data.description} />
+          </Suspense>
+        </div>
       )}
       <div className="mt-4 flex flex-wrap gap-2">
         {data.categories.length > 0 ? (

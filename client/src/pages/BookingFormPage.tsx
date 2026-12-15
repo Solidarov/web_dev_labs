@@ -1,6 +1,6 @@
 import { zodResolver } from '@hookform/resolvers/zod';
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { useForm } from 'react-hook-form';
+import { Controller, useForm } from 'react-hook-form';
 import toast from 'react-hot-toast';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
@@ -9,8 +9,8 @@ import { buttonClass } from '@/components/common/buttonClass';
 import ErrorMessage from '@/components/common/ErrorMessage';
 import FormField from '@/components/common/FormField';
 import QueryError from '@/components/common/QueryError';
-import SelectField from '@/components/common/SelectField';
-import Skeleton, { DetailSkeleton } from '@/components/common/Skeleton';
+import ResourcePicker from '@/components/common/ResourcePicker';
+import { DetailSkeleton } from '@/components/common/Skeleton';
 import {
   bookingSchema,
   newBookingSchema,
@@ -19,7 +19,6 @@ import {
 } from '@/schemas/booking.schema';
 import { createBooking, getBooking, updateBooking } from '@/services/bookingService';
 import { queryClient } from '@/services/queryClient';
-import { getResources } from '@/services/resourceService';
 import type { Booking } from '@/types/api.types';
 import { getErrorMessage } from '@/utils/errors';
 import { isPast, toDateTimeInput } from '@/utils/format';
@@ -32,6 +31,7 @@ function BookingForm({ booking }: { booking?: Booking }) {
   // Input: the strings the fields hold; output: what the schema gives after turning them into dates
   const {
     register,
+    control,
     handleSubmit,
     setError,
     formState: { errors },
@@ -42,11 +42,6 @@ function BookingForm({ booking }: { booking?: Booking }) {
       startTime: booking ? toDateTimeInput(booking.startTime) : '',
       endTime: booking ? toDateTimeInput(booking.endTime) : '',
     },
-  });
-  // The options; more than 100 resources would be cut off
-  const resources = useQuery({
-    queryKey: ['resources', { limit: 100, sort: 'name' }],
-    queryFn: ({ signal }) => getResources({ limit: 100, sort: 'name' }, signal),
   });
   const save = useMutation({
     // Both times are always sent: the API doesn't check one new time against the stored other
@@ -74,21 +69,20 @@ function BookingForm({ booking }: { booking?: Booking }) {
   return (
     <form noValidate onSubmit={handleSubmit(onSubmit)} className="mt-6 max-w-xl space-y-4">
       {errors.root?.message && <ErrorMessage message={errors.root.message} />}
-      {resources.isError ? (
-        <QueryError error={resources.error} onRetry={() => resources.refetch()} />
-      ) : !resources.data ? (
-        <Skeleton className="h-16" />
-      ) : (
-        // Rendered with its options, so the preselected value finds its option
-        <SelectField label="Ресурс" error={errors.resourceId?.message} {...register('resourceId')}>
-          <option value="">Оберіть ресурс</option>
-          {resources.data.data.map(({ id, name }) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </SelectField>
-      )}
+      <Controller
+        name="resourceId"
+        control={control}
+        render={({ field }) => (
+          <ResourcePicker
+            label="Ресурс"
+            value={field.value}
+            onChange={field.onChange}
+            initial={booking?.resource}
+            error={errors.resourceId?.message}
+            ref={field.ref}
+          />
+        )}
+      />
       <FormField
         label="Початок"
         type="datetime-local"

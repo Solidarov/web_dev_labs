@@ -4,8 +4,12 @@ import { listSchema } from '@/schemas/list.schema';
 
 export const resourceSchema = z.object({
   name,
-  // An empty description is saved as '', so the detail page simply shows nothing
-  description: z.string().trim().max(1000, { error: 'Не більше 1000 символів' }),
+  // HTML from the editor; an empty one is saved as '', so the detail page simply shows nothing.
+  // The API's limit counts the markup too
+  description: z
+    .string()
+    .trim()
+    .max(5000, { error: 'Опис задовгий: не більше 5000 символів разом із форматуванням' }),
   categoryIds: z.array(z.string()),
 });
 

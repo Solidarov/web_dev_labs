@@ -15,6 +15,7 @@ import { resourceListSchema } from '@/schemas/resource.schema';
 import { getCategories } from '@/services/categoryService';
 import { getResources } from '@/services/resourceService';
 import { useAuthStore } from '@/stores/authStore';
+import { htmlToText } from '@/utils/richText';
 
 const PAGE_SIZE = 12;
 
@@ -84,7 +85,9 @@ export default function ResourcesPage() {
                 >
                   <Card title={name} className="h-full">
                     {description && (
-                      <p className="line-clamp-3 text-gray-600 dark:text-gray-400">{description}</p>
+                      <p className="line-clamp-3 text-gray-600 dark:text-gray-400">
+                        {htmlToText(description)}
+                      </p>
                     )}
                     {categories.length > 0 && (
                       <div className="mt-3 flex flex-wrap gap-2">

@@ -6,9 +6,10 @@ import Breadcrumbs from '@/components/common/Breadcrumbs';
 import Button from '@/components/common/Button';
 import { buttonClass } from '@/components/common/buttonClass';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
-import FormField from '@/components/common/FormField';
+import DateRangeFilter from '@/components/common/DateRangeFilter';
 import Pagination from '@/components/common/Pagination';
 import QueryError from '@/components/common/QueryError';
+import ResourcePicker from '@/components/common/ResourcePicker';
 import SelectField from '@/components/common/SelectField';
 import { ListSkeleton } from '@/components/common/Skeleton';
 import Table, { type Column } from '@/components/data/Table';
@@ -16,7 +17,6 @@ import { useListParams } from '@/hooks/useListParams';
 import { bookingListSchema } from '@/schemas/booking.schema';
 import { deleteBooking, getBookings } from '@/services/bookingService';
 import { queryClient } from '@/services/queryClient';
-import { getResources } from '@/services/resourceService';
 import { useAuthStore } from '@/stores/authStore';
 import type { Booking } from '@/types/api.types';
 import { getErrorMessage } from '@/utils/errors';
@@ -40,11 +40,6 @@ export default function BookingsPage() {
     queryKey: ['bookings', query],
     queryFn: ({ signal }) => getBookings(query, signal),
     placeholderData: keepPreviousData,
-  });
-  // The filter's options; more than 100 resources would be cut off
-  const resources = useQuery({
-    queryKey: ['resources', { limit: 100, sort: 'name' }],
-    queryFn: ({ signal }) => getResources({ limit: 100, sort: 'name' }, signal),
   });
   const remove = useMutation({
     mutationFn: (booking: Booking) => deleteBooking(booking.id),
@@ -103,32 +98,17 @@ export default function BookingsPage() {
           Створити
         </Link>
       </div>
-      <div className="mt-6 grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <SelectField
+      <div className="mt-6 grid items-end gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <ResourcePicker
           label="Ресурс"
           value={params.resourceId ?? ''}
-          onChange={(event) => setParams({ resourceId: event.target.value })}
-        >
-          <option value="">Усі ресурси</option>
-          {resources.data?.data.map(({ id, name }) => (
-            <option key={id} value={id}>
-              {name}
-            </option>
-          ))}
-        </SelectField>
-        <FormField
-          label="Від"
-          type="date"
-          value={params.from ?? ''}
-          max={params.to}
-          onChange={(event) => setParams({ from: event.target.value })}
+          onChange={(resourceId) => setParams({ resourceId })}
+          clearLabel="Усі ресурси"
         />
-        <FormField
-          label="До"
-          type="date"
-          value={params.to ?? ''}
-          min={params.from}
-          onChange={(event) => setParams({ to: event.target.value })}
+        <DateRangeFilter
+          from={params.from}
+          to={params.to}
+          onChange={(from, to) => setParams({ from, to })}
         />
         <SelectField
           label="Сортування"
