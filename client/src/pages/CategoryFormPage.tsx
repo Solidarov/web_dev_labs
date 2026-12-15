@@ -74,6 +74,7 @@ export default function CategoryFormPage() {
 
   return (
     <>
+      <title>{`${title} · Booking`}</title>
       <Breadcrumbs
         items={[
           { label: 'Панель', to: '/dashboard' },

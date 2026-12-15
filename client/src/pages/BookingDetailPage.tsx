@@ -71,6 +71,7 @@ export default function BookingDetailPage() {
 
   return (
     <>
+      <title>Бронювання · Booking</title>
       <Breadcrumbs items={[...crumbs, { label: data.resource.name }]} />
       <h1 className="text-3xl font-bold wrap-anywhere">
         Бронювання:{' '}

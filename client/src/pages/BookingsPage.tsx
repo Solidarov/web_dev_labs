@@ -91,6 +91,7 @@ export default function BookingsPage() {
 
   return (
     <>
+      <title>Бронювання · Booking</title>
       <Breadcrumbs items={[{ label: 'Панель', to: '/dashboard' }, { label: 'Бронювання' }]} />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-3xl font-bold">Бронювання</h1>

@@ -71,6 +71,7 @@ export default function ResourceDetailPage() {
 
   return (
     <>
+      <title>{`${data.name} · Booking`}</title>
       <Breadcrumbs items={[...crumbs, { label: data.name }]} />
       <h1 className="text-3xl font-bold wrap-anywhere">{data.name}</h1>
       {data.description && (

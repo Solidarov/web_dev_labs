@@ -162,6 +162,7 @@ export default function ResourceFormPage() {
 
   return (
     <>
+      <title>{`${title} · Booking`}</title>
       <Breadcrumbs items={crumbs} />
       <h1 className="text-3xl font-bold">{title}</h1>
       {!id ? (

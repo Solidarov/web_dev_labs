@@ -16,6 +16,7 @@ export default function DashboardPage() {
 
   return (
     <>
+      <title>Панель · Booking</title>
       <Breadcrumbs items={[{ label: 'Панель' }]} />
       <h1 className="text-3xl font-bold wrap-anywhere">Вітаємо, {user.name}</h1>
       <p className="mt-4">Ваша роль: {ROLE_LABELS[user.role]}.</p>

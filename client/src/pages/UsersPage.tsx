@@ -102,6 +102,7 @@ export default function UsersPage() {
 
   return (
     <>
+      <title>Користувачі · Booking</title>
       <Breadcrumbs items={[{ label: 'Панель', to: '/dashboard' }, { label: 'Користувачі' }]} />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-3xl font-bold">Користувачі</h1>

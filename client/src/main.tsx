@@ -6,6 +6,16 @@ import App from '@/App';
 import { queryClient } from '@/services/queryClient';
 import '@/index.css';
 
+// After a deploy, a tab that stayed open asks for page chunks that no longer exist: reload it
+// once to get the new version. Offline, or again within a minute, the error is shown instead
+window.addEventListener('vite:preloadError', (event) => {
+  const last = Number(sessionStorage.getItem('chunk-reload-at'));
+  if (!navigator.onLine || Date.now() - last < 60_000) return;
+  sessionStorage.setItem('chunk-reload-at', String(Date.now()));
+  event.preventDefault();
+  window.location.reload();
+});
+
 createRoot(document.getElementById('root')!).render(
   <StrictMode>
     <QueryClientProvider client={queryClient}>

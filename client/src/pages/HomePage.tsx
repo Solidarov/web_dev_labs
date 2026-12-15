@@ -55,6 +55,7 @@ export default function HomePage() {
 
   return (
     <>
+      <title>Booking — бронювання ресурсів</title>
       <h1 className="text-3xl font-bold">Вітаємо в {APP_NAME}</h1>
       <p className="mt-4">Сервіс для бронювання ресурсів на потрібний вам час.</p>
       <section className="mt-8">

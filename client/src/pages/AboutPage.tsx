@@ -1,6 +1,7 @@
 export default function AboutPage() {
   return (
     <>
+      <title>Про сервіс · Booking</title>
       <h1 className="text-3xl font-bold">Про сервіс</h1>
       <p className="mt-4">Сервіс допомагає бронювати спільні ресурси та стежити за бронюваннями.</p>
       <ul className="mt-4 list-disc space-y-2 pl-6">

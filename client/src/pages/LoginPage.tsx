@@ -39,6 +39,7 @@ export default function LoginPage() {
 
   return (
     <div className="mx-auto max-w-sm">
+      <title>Вхід · Booking</title>
       <h1 className="text-3xl font-bold">Вхід</h1>
       {/* noValidate: the Zod schema checks the fields and shows its own messages */}
       <form noValidate onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4">

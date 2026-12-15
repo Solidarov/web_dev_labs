@@ -41,6 +41,7 @@ export default function CategoriesPage() {
 
   return (
     <>
+      <title>Категорії · Booking</title>
       <Breadcrumbs items={[{ label: 'Панель', to: '/dashboard' }, { label: 'Категорії' }]} />
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="text-3xl font-bold">Категорії</h1>

@@ -35,6 +35,7 @@ function updateList(read: boolean | undefined, change: (items: Notification[]) =
 export default function NotificationsPage() {
   return (
     <>
+      <title>Сповіщення · Booking</title>
       <Breadcrumbs items={[{ label: 'Панель', to: '/dashboard' }, { label: 'Сповіщення' }]} />
       <h1 className="text-3xl font-bold">Сповіщення</h1>
       <TabGroup className="mt-6">

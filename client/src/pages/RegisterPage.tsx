@@ -43,6 +43,7 @@ export default function RegisterPage() {
 
   return (
     <div className="mx-auto max-w-sm">
+      <title>Реєстрація · Booking</title>
       <h1 className="text-3xl font-bold">Реєстрація</h1>
       <form noValidate onSubmit={handleSubmit(onSubmit)} className="mt-6 space-y-4">
         {errors.root?.message && <ErrorMessage message={errors.root.message} />}
