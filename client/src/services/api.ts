@@ -41,6 +41,13 @@ function refreshTokens(sentAuthorization: unknown) {
   return navigator.locks ? navigator.locks.request('auth-refresh', refresh) : refresh();
 }
 
+// The socket refreshes through the same lock, so it and the HTTP 401s share one refresh call.
+// `usedToken` is the access token that was rejected: if the store already has a newer one,
+// nothing is sent
+export function refreshSession(usedToken: string) {
+  return refreshTokens(`Bearer ${usedToken}`);
+}
+
 type RetryConfig = InternalAxiosRequestConfig & { retried?: boolean };
 
 // 401 means the access token expired, except in /auth/*, where it can mean a wrong password

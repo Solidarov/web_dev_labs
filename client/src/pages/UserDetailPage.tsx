@@ -7,6 +7,7 @@ import Breadcrumbs from '@/components/common/Breadcrumbs';
 import Button from '@/components/common/Button';
 import { buttonClass } from '@/components/common/buttonClass';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import OnlineBadge from '@/components/common/OnlineBadge';
 import QueryError from '@/components/common/QueryError';
 import { DetailSkeleton } from '@/components/common/Skeleton';
 import { ROLE_LABELS } from '@/constants/app';
@@ -77,6 +78,10 @@ export default function UserDetailPage() {
         </Badge>
       </div>
       <dl className="mt-6 grid max-w-xl grid-cols-[auto_1fr] gap-x-6 gap-y-2">
+        <dt className="font-medium">Статус</dt>
+        <dd>
+          <OnlineBadge userId={id} withLabel />
+        </dd>
         <dt className="font-medium">Email</dt>
         <dd className="wrap-anywhere">{data.email}</dd>
         <dt className="font-medium">Створено</dt>

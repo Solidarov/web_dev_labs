@@ -7,6 +7,7 @@ import Breadcrumbs from '@/components/common/Breadcrumbs';
 import Button from '@/components/common/Button';
 import { buttonClass } from '@/components/common/buttonClass';
 import ConfirmDialog from '@/components/common/ConfirmDialog';
+import OnlineBadge from '@/components/common/OnlineBadge';
 import Pagination from '@/components/common/Pagination';
 import QueryError from '@/components/common/QueryError';
 import SearchInput from '@/components/common/SearchInput';
@@ -57,9 +58,15 @@ export default function UsersPage() {
       header: 'Ім’я',
       wrap: true,
       cell: (user) => (
-        <Link to={`/users/${user.id}`} className="text-primary-600 underline dark:text-primary-400">
-          {user.name}
-        </Link>
+        <span className="flex items-center gap-2">
+          <OnlineBadge userId={user.id} />
+          <Link
+            to={`/users/${user.id}`}
+            className="text-primary-600 underline dark:text-primary-400"
+          >
+            {user.name}
+          </Link>
+        </span>
       ),
     },
     { header: 'Email', wrap: true, cell: (user) => user.email },

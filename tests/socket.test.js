@@ -241,6 +241,20 @@ test('user:created reaches admins only, without the password', async () => {
   await assertNotReceived(regular.socket, 'user:created', `user:${regular.user.id}`);
 });
 
+test('self-registration sends user:created to admins only, without the password', async () => {
+  const admin = await connected('admin');
+  const regular = await connected();
+  const email = `ws-${unique()}@test.com`;
+  const received = waitFor(admin.socket, 'user:created', (d) => d.email === email);
+  await request(app)
+    .post('/auth/register')
+    .send({ email, name: 'Self', password: 'password123' })
+    .expect(201);
+  const { data } = await received;
+  assert.strictEqual(data.password, undefined);
+  await assertNotReceived(regular.socket, 'user:created', `user:${regular.user.id}`);
+});
+
 test('events:sync replays only the missed events the socket may see; validates since', async () => {
   const client = await connected();
   const owner = await connected();

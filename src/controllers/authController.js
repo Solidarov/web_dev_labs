@@ -16,6 +16,7 @@ exports.register = async (req, res, next) => {
     const user = await prisma.user.create({
       data: { ...data, password: await hashPassword(password) },
     });
+    eventBus.emit('entityChanged', { model: 'user', action: 'created', data: user, by: user.id });
     res.status(201).json({ user, ...(await issueTokens(user)) });
   } catch (err) {
     next(err);

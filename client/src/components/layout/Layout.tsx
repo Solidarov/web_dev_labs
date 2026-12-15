@@ -4,9 +4,14 @@ import ErrorBoundary from '@/components/common/ErrorBoundary';
 import Loading from '@/components/common/Loading';
 import Footer from '@/components/layout/Footer';
 import Header from '@/components/layout/Header';
+import { useLiveUpdates } from '@/hooks/useLiveUpdates';
+import { useSocketConnection } from '@/hooks/useSocketConnection';
 
 export default function Layout() {
   const { pathname } = useLocation();
+  // One Socket.io connection and one set of live listeners for the whole app
+  useSocketConnection();
+  useLiveUpdates();
 
   return (
     <div className="flex min-h-screen flex-col bg-white text-gray-900 dark:bg-gray-950 dark:text-gray-100">
