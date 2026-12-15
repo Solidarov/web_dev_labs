@@ -8,6 +8,11 @@ export interface User {
   createdAt: string;
 }
 
+// GET /users/:id also returns the profile (bio is set only when the user is created)
+export interface UserDetails extends User {
+  profile: { bio: string | null } | null;
+}
+
 export interface Tokens {
   accessToken: string;
   refreshToken: string;
@@ -45,6 +50,7 @@ export interface Booking {
   endTime: string;
   attachments: Attachment[] | null;
   resource: Pick<Resource, 'id' | 'name'>;
+  user: Pick<User, 'id' | 'name'>;
 }
 
 // Query parameters every list accepts; filters are added per entity

@@ -1,6 +1,14 @@
 import { z } from 'zod';
 
-const email = z.email({ error: 'Введіть коректний email' });
+export const email = z.email({ error: 'Введіть коректний email' });
+
+export const personName = z
+  .string()
+  .trim()
+  .min(1, { error: 'Введіть ім’я' })
+  .max(100, { error: 'Не більше 100 символів' });
+
+export const newPassword = z.string().min(8, { error: 'Пароль має містити щонайменше 8 символів' });
 
 // The API only requires a password on login; the length rule applies to new passwords
 export const loginSchema = z.object({
@@ -10,13 +18,9 @@ export const loginSchema = z.object({
 
 export const registerSchema = z
   .object({
-    name: z
-      .string()
-      .trim()
-      .min(1, { error: 'Введіть ім’я' })
-      .max(100, { error: 'Не більше 100 символів' }),
+    name: personName,
     email,
-    password: z.string().min(8, { error: 'Пароль має містити щонайменше 8 символів' }),
+    password: newPassword,
     confirmPassword: z.string(),
   })
   // Compares two fields, so it runs on the whole object and reports under the second one

@@ -80,16 +80,21 @@ export default function ResourceDetailPage() {
           <span className="text-gray-600 dark:text-gray-400">Без категорії</span>
         )}
       </div>
-      {isAdmin && (
-        <div className="mt-8 flex flex-wrap gap-3">
-          <Link to={`/resources/${id}/edit`} className={buttonClass({ variant: 'secondary' })}>
-            Редагувати
-          </Link>
-          <Button variant="danger" onClick={() => setIsConfirming(true)}>
-            Видалити
-          </Button>
-        </div>
-      )}
+      <div className="mt-8 flex flex-wrap gap-3">
+        <Link to={`/bookings/new?resourceId=${id}`} className={buttonClass()}>
+          Забронювати
+        </Link>
+        {isAdmin && (
+          <>
+            <Link to={`/resources/${id}/edit`} className={buttonClass({ variant: 'secondary' })}>
+              Редагувати
+            </Link>
+            <Button variant="danger" onClick={() => setIsConfirming(true)}>
+              Видалити
+            </Button>
+          </>
+        )}
+      </div>
       <ConfirmDialog
         open={isConfirming}
         title="Видалити ресурс?"
