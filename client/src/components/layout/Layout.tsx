@@ -17,12 +17,15 @@ export default function Layout() {
     <div className="flex min-h-screen flex-col bg-white text-gray-900 dark:bg-gray-950 dark:text-gray-100">
       <Header />
       <main className="container mx-auto grow px-4 py-8">
-        {/* The key resets the error when the user goes to another page */}
+        {/* The key resets the error when the user goes to another page and restarts the
+            page's entry animation, which users who prefer reduced motion don't get */}
         <ErrorBoundary key={pathname}>
-          {/* Header and footer stay while a page's code loads */}
-          <Suspense fallback={<Loading />}>
-            <Outlet />
-          </Suspense>
+          <div className="motion-safe:animate-page-in">
+            {/* Header and footer stay while a page's code loads */}
+            <Suspense fallback={<Loading />}>
+              <Outlet />
+            </Suspense>
+          </div>
         </ErrorBoundary>
       </main>
       <Footer />

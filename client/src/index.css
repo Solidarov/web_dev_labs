@@ -12,6 +12,15 @@
   --color-primary-700: #1d4ed8;
   --color-primary-900: #1e3a8a;
   --font-sans: system-ui, sans-serif;
+
+  /* A page fades and slides in when the route changes (only with motion-safe:) */
+  --animate-page-in: page-in 200ms ease-out;
+  @keyframes page-in {
+    from {
+      opacity: 0;
+      transform: translateY(0.5rem);
+    }
+  }
 }
 
 /* Scrollbars and native controls match the theme */

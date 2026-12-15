@@ -2,6 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import toast from 'react-hot-toast';
 import { Link, useNavigate, useParams } from 'react-router';
+import Attachments from '@/components/booking/Attachments';
 import Breadcrumbs from '@/components/common/Breadcrumbs';
 import Button from '@/components/common/Button';
 import { buttonClass } from '@/components/common/buttonClass';
@@ -99,6 +100,7 @@ export default function BookingDetailPage() {
           Видалити
         </Button>
       </div>
+      <Attachments bookingId={id} attachments={data.attachments ?? []} />
       <ConfirmDialog
         open={isConfirming}
         title="Видалити бронювання?"
