@@ -8,6 +8,15 @@ export interface User {
   createdAt: string;
 }
 
+export interface Tokens {
+  accessToken: string;
+  refreshToken: string;
+}
+
+export interface AuthResponse extends Tokens {
+  user: User;
+}
+
 export interface Category {
   id: string;
   name: string;

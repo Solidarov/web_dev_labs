@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import Badge from '@/components/common/Badge';
 import Card from '@/components/common/Card';
 import ErrorMessage from '@/components/common/ErrorMessage';
@@ -32,26 +32,10 @@ function ResourceList({ resources }: { resources: Resource[] }) {
 }
 
 export default function HomePage() {
-  const [resources, setResources] = useState<Resource[] | null>(null);
-  const [error, setError] = useState('');
-  const [attempt, setAttempt] = useState(0);
-
-  useEffect(() => {
-    const controller = new AbortController();
-    getResources({ limit: 6 }, controller.signal)
-      .then(({ data }) => setResources(data))
-      .catch((err) => {
-        // A request cancelled by the cleanup below is not an error
-        if (!controller.signal.aborted) setError(getErrorMessage(err));
-      });
-    return () => controller.abort();
-  }, [attempt]);
-
-  // Clearing the error shows Loading instead of the button; the new attempt starts the request
-  const retry = () => {
-    setError('');
-    setAttempt(attempt + 1);
-  };
+  const { data, isError, isFetching, error, refetch } = useQuery({
+    queryKey: ['resources', { limit: 6 }],
+    queryFn: ({ signal }) => getResources({ limit: 6 }, signal),
+  });
 
   return (
     <>
@@ -59,10 +43,11 @@ export default function HomePage() {
       <p className="mt-4">Сервіс для бронювання ресурсів на потрібний вам час.</p>
       <section className="mt-8">
         <h2 className="mb-4 text-2xl font-semibold">Ресурси</h2>
-        {error ? (
-          <ErrorMessage message={error} onRetry={retry} />
-        ) : resources ? (
-          <ResourceList resources={resources} />
+        {/* While a retry runs, Loading replaces the error */}
+        {isError && !isFetching ? (
+          <ErrorMessage message={getErrorMessage(error)} onRetry={() => refetch()} />
+        ) : data ? (
+          <ResourceList resources={data.data} />
         ) : (
           <Loading />
         )}
