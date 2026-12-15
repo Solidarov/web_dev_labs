@@ -15,7 +15,8 @@ const knownErrors: Record<string, string> = {
   'Invalid query': 'Невірні параметри пошуку або сортування.',
 };
 
-export function getErrorMessage(error: unknown) {
+// `overrides` gives a page its own text for an API error, e.g. "has bookings" on delete
+export function getErrorMessage(error: unknown, overrides: Record<string, string> = {}) {
   if (!axios.isAxiosError<ApiError>(error)) return DEFAULT_MESSAGE;
   if (error.code === 'ECONNABORTED') return 'Сервер не відповів вчасно. Спробуйте ще раз.';
   if (!error.response) return 'Немає з’єднання із сервером. Перевірте інтернет і спробуйте ще раз.';
@@ -23,5 +24,5 @@ export function getErrorMessage(error: unknown) {
   const { status, data } = error.response;
   if (status === 429) return 'Забагато запитів. Зачекайте кілька хвилин і спробуйте ще раз.';
   if (status >= 500) return 'Помилка на сервері. Спробуйте пізніше.';
-  return knownErrors[data?.error] ?? DEFAULT_MESSAGE;
+  return overrides[data?.error] ?? knownErrors[data?.error] ?? DEFAULT_MESSAGE;
 }

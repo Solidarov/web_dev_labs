@@ -1,4 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
+import { Link } from 'react-router';
 import Badge from '@/components/common/Badge';
 import Card from '@/components/common/Card';
 import ErrorMessage from '@/components/common/ErrorMessage';
@@ -11,23 +12,37 @@ import { getErrorMessage } from '@/utils/errors';
 function ResourceList({ resources }: { resources: Resource[] }) {
   if (resources.length === 0) return <p>Тут поки що нічого немає.</p>;
 
+  // Resources need login: a guest goes to /login first and comes back to the resource
   return (
-    <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-      {resources.map(({ id, name, description, categories }) => (
-        <li key={id}>
-          <Card title={name} className="h-full">
-            {description && <p>{description}</p>}
-            {categories.length > 0 && (
-              <div className="mt-3 flex flex-wrap gap-2">
-                {categories.map((category) => (
-                  <Badge key={category.id}>{category.name}</Badge>
-                ))}
-              </div>
-            )}
-          </Card>
-        </li>
-      ))}
-    </ul>
+    <>
+      <ul className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        {resources.map(({ id, name, description, categories }) => (
+          <li key={id}>
+            <Link
+              to={`/resources/${id}`}
+              className="block h-full rounded-lg hover:shadow-md focus-visible:shadow-md"
+            >
+              <Card title={name} className="h-full">
+                {description && <p>{description}</p>}
+                {categories.length > 0 && (
+                  <div className="mt-3 flex flex-wrap gap-2">
+                    {categories.map((category) => (
+                      <Badge key={category.id}>{category.name}</Badge>
+                    ))}
+                  </div>
+                )}
+              </Card>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      <Link
+        to="/resources"
+        className="mt-6 inline-block text-primary-600 underline dark:text-primary-400"
+      >
+        Усі ресурси →
+      </Link>
+    </>
   );
 }
 

@@ -47,6 +47,15 @@ export interface Booking {
   resource: Pick<Resource, 'id' | 'name'>;
 }
 
+// Query parameters every list accepts; filters are added per entity
+export interface ListParams {
+  page?: number;
+  limit?: number;
+  q?: string;
+  sort?: string;
+  order?: 'asc' | 'desc';
+}
+
 export interface PaginatedResponse<T> {
   data: T[];
   meta: {
