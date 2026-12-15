@@ -14,6 +14,7 @@ npm test         # starts test DB + Redis (docker), applies migrations, runs the
 - `npm run dev` is `start` with auto-restart; `npm run db:stop` stops all containers.
 - All environment variables are described in `.env.example`.
 - First admin: register via `/auth/register`, then `npm run make-admin -- <email>`.
+- Demo data and test accounts (local DB only): `npm run db:seed`, see [client/README.md](client/README.md#test-accounts).
 - Schema change: edit `prisma/schema.prisma`, then `npx prisma migrate dev --name <change>`.
 
 ## API documentation

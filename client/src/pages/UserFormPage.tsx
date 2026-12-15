@@ -54,6 +54,8 @@ function UserForm({ user }: { user?: UserDetails }) {
     onSuccess: () => {
       toast.success('Користувача збережено');
       queryClient.invalidateQueries({ queryKey: ['users'] });
+      // Bookings show the user name
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
     },
   });
 

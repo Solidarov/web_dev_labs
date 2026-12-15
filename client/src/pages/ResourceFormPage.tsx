@@ -50,6 +50,8 @@ function ResourceForm({ resource }: { resource?: Resource }) {
     onSuccess: () => {
       toast.success('Ресурс збережено');
       queryClient.invalidateQueries({ queryKey: ['resources'] });
+      // Bookings show the resource name
+      queryClient.invalidateQueries({ queryKey: ['bookings'] });
     },
   });
 
