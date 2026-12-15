@@ -14,6 +14,7 @@ const CategoryFormPage = lazy(() => import('@/pages/CategoryFormPage'));
 const DashboardPage = lazy(() => import('@/pages/DashboardPage'));
 const HomePage = lazy(() => import('@/pages/HomePage'));
 const LoginPage = lazy(() => import('@/pages/LoginPage'));
+const NotificationsPage = lazy(() => import('@/pages/NotificationsPage'));
 const NotFoundPage = lazy(() => import('@/pages/NotFoundPage'));
 const RegisterPage = lazy(() => import('@/pages/RegisterPage'));
 const ResourceDetailPage = lazy(() => import('@/pages/ResourceDetailPage'));
@@ -43,6 +44,7 @@ export default function App() {
               <Route path="bookings/new" element={<BookingFormPage />} />
               <Route path="bookings/:id" element={<BookingDetailPage />} />
               <Route path="bookings/:id/edit" element={<BookingFormPage />} />
+              <Route path="notifications" element={<NotificationsPage />} />
               <Route element={<ProtectedRoute role="admin" />}>
                 <Route path="resources/new" element={<ResourceFormPage />} />
                 <Route path="resources/:id/edit" element={<ResourceFormPage />} />

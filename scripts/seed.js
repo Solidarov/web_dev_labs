@@ -55,6 +55,19 @@ const resources = [
   ['Лаунж-зона', 'Дивани та кавомашина', [5]],
 ];
 
+// [message, type, priority], cycled to 25 notifications per user, newest first
+const notificationTemplates = [
+  ['Booking confirmed', 'booking', 'normal'],
+  ['Your booking starts in 1 hour', 'booking', 'normal'],
+  ['Your booking was changed by an administrator', 'booking', 'high'],
+  ['Scheduled maintenance tonight from 22:00 to 23:00', 'system', 'low'],
+  ['New login to your account', 'security', 'normal'],
+  ['Your booking was cancelled by an administrator', 'booking', 'high'],
+  ['New resources were added to the catalog', 'system', 'low'],
+  ['Your password was changed', 'security', 'high'],
+  ['Please rate your last booking', 'system', 'low'],
+];
+
 const HOUR = 3600000;
 const DAY = 24 * HOUR;
 const today = new Date(new Date().toISOString().slice(0, 10)); // midnight UTC
@@ -83,6 +96,22 @@ const seed = async () => {
       }),
     );
   console.log(`Users: ${users.map((u) => u.email).join(', ')} (password: password123)`);
+
+  for (const user of saved) {
+    if (await prisma.notification.count({ where: { userId: user.id } })) {
+      console.log(`Notifications for ${user.email} already exist: skipped`);
+      continue;
+    }
+    // Spread over the last 30 days; the oldest third is already read
+    const { count } = await prisma.notification.createMany({
+      data: Array.from({ length: 25 }, (_, i) => {
+        const [message, type, priority] = notificationTemplates[i % notificationTemplates.length];
+        const createdAt = new Date(Date.now() - i * 29 * HOUR);
+        return { userId: user.id, message, type, priority, read: i >= 17, createdAt };
+      }),
+    });
+    console.log(`Created ${count} notifications for ${user.email}`);
+  }
 
   if ((await prisma.resource.count()) || (await prisma.category.count())) {
     console.log('Catalog already exists: categories, resources and bookings skipped');

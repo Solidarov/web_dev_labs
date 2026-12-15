@@ -1,8 +1,11 @@
 import { useEffect, useRef } from 'react';
+import toast from 'react-hot-toast';
+import { notificationText } from '@/constants/notifications';
 import { useSocketEvent } from '@/hooks/useSocketEvent';
 import { queryClient } from '@/services/queryClient';
 import { socket } from '@/services/socket';
 import { usePresenceStore } from '@/stores/presenceStore';
+import type { Notification } from '@/types/api.types';
 
 // Which cached lists and details a `<model>:created/updated/deleted` event makes stale.
 // Bookings show resource and user names, resources show category names
@@ -11,6 +14,8 @@ const keysByModel = new Map([
   ['category', ['categories', 'resources']],
   ['booking', ['bookings']],
   ['user', ['users', 'bookings']],
+  // The unread count and both notification lists
+  ['notification', ['notifications']],
 ]);
 
 interface Presence {
@@ -44,6 +49,11 @@ export function useLiveUpdates() {
       if (response.users) usePresenceStore.getState().setOnline(response.users);
     });
   });
+
+  // Sent only to the recipient's own room; plain text, never rendered as HTML
+  useSocketEvent<{ data: Notification }>('notification', ({ data }) =>
+    toast(notificationText(data.message), { id: data.id }),
+  );
 
   useSocketEvent<Presence>('presence', ({ userId, online }) =>
     usePresenceStore.getState().setStatus(userId, online),

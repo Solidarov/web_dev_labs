@@ -53,6 +53,17 @@ export interface Booking {
   user: Pick<User, 'id' | 'name'>;
 }
 
+// Only the owner's own notifications come from the API, admins included
+export interface Notification {
+  id: string;
+  userId: string;
+  message: string;
+  type: 'booking' | 'security' | 'system';
+  priority: 'low' | 'normal' | 'high';
+  read: boolean;
+  createdAt: string;
+}
+
 // Query parameters every list accepts; filters are added per entity
 export interface ListParams {
   page?: number;

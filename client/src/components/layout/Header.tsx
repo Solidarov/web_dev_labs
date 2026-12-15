@@ -1,5 +1,6 @@
 import { Link, NavLink, useNavigate } from 'react-router';
 import Button from '@/components/common/Button';
+import NotificationBell from '@/components/layout/NotificationBell';
 import { APP_NAME } from '@/constants/app';
 import { NAV_LINKS } from '@/constants/navigation';
 import { useTheme } from '@/hooks/useTheme';
@@ -56,6 +57,7 @@ export default function Header() {
           {/* Account area, split off from navigation; the name is a label, not a link */}
           {user && (
             <div className="flex min-w-0 items-center gap-3 border-gray-300 md:border-l md:pl-6 dark:border-gray-700">
+              <NotificationBell />
               <span
                 className="flex min-w-0 items-center gap-1.5 text-sm text-gray-600 dark:text-gray-400"
                 title={user.name}

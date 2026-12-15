@@ -8,7 +8,7 @@ import { listenerCount, serverEmit, socket } from '@/test/socketMock';
 
 vi.mock('@/services/socket', () => import('@/test/socketMock'));
 
-const keys = ['resources', 'categories', 'bookings', 'users'];
+const keys = ['resources', 'categories', 'bookings', 'users', 'notifications'];
 
 function LiveUsers() {
   useLiveUpdates();
@@ -32,7 +32,7 @@ test.each([
   ['category:created', ['resources', 'categories']],
   ['booking:updated', ['bookings']],
   ['user:created', ['bookings', 'users']],
-  ['notification', []],
+  ['notification', ['notifications']],
 ])('%s makes stale exactly %j', (event, expected) => {
   render(<LiveUsers />);
   expect(invalidatedAfter(event).sort()).toEqual(expected.sort());
@@ -66,7 +66,7 @@ test('StrictMode leaves one listener per event, and unmount removes them', () =>
       <LiveUsers />
     </StrictMode>,
   );
-  expect(['*', 'connect', 'presence'].map(listenerCount)).toEqual([1, 1, 1]);
+  expect(['*', 'connect', 'presence', 'notification'].map(listenerCount)).toEqual([1, 1, 1, 1]);
   unmount();
-  expect(['*', 'connect', 'presence'].map(listenerCount)).toEqual([0, 0, 0]);
+  expect(['*', 'connect', 'presence', 'notification'].map(listenerCount)).toEqual([0, 0, 0, 0]);
 });
