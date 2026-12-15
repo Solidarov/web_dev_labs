@@ -204,6 +204,10 @@ test('booking events: full booking to owner and admins, only the slot to the res
   ]);
   assert.strictEqual(own.data.userId, owner.user.id);
   assert.strictEqual(admins.data.userId, owner.user.id);
+  // The booker's name goes to the owner and admins only
+  const name = { id: owner.user.id, name: owner.user.name };
+  assert.deepStrictEqual(own.data.user, name);
+  assert.deepStrictEqual(admins.data.user, name);
   await assertNotReceived(outsider.socket, 'booking:created', `user:${outsider.user.id}`);
 
   const { body } = await book(owner.auth, resource.id);
@@ -220,6 +224,21 @@ test('booking events: full booking to owner and admins, only the slot to the res
   const deleted = waitFor(owner.socket, 'booking:deleted', isUpdated);
   await request(app).delete(`/bookings/${body.id}`).set('Authorization', owner.auth).expect(204);
   await deleted;
+});
+
+test('user:created reaches admins only, without the password', async () => {
+  const admin = await connected('admin');
+  const regular = await connected();
+  const email = `ws-${unique()}@test.com`;
+  const received = waitFor(admin.socket, 'user:created', (d) => d.email === email);
+  await request(app)
+    .post('/users')
+    .set('Authorization', admin.auth)
+    .send({ email, name: 'New', password: 'password123' })
+    .expect(201);
+  const { data } = await received;
+  assert.strictEqual(data.password, undefined);
+  await assertNotReceived(regular.socket, 'user:created', `user:${regular.user.id}`);
 });
 
 test('events:sync replays only the missed events the socket may see; validates since', async () => {

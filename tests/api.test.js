@@ -42,16 +42,27 @@ test('POST /bookings validates, creates and returns the resource; GET lists it',
   assert.strictEqual(res.body.userId, user.id);
   const named = { id: resource.id, name: resource.name };
   assert.deepStrictEqual(res.body.resource, named);
-  // The resource name is eager loaded in lists too
+  // The user is reduced to id and name: no email, password or role
+  const owner = { id: user.id, name: user.name };
+  assert.deepStrictEqual(res.body.user, owner);
+  // Both names are eager loaded in lists and single gets too
   const list = await request(app).get('/bookings').set('Authorization', auth);
   assert.deepStrictEqual(list.body.data[0].resource, named);
+  assert.deepStrictEqual(list.body.data[0].user, owner);
+  const one = await request(app).get(`/bookings/${res.body.id}`).set('Authorization', auth);
+  assert.deepStrictEqual(one.body.user, owner);
 });
 
 test('user CRUD: create, read, update, delete, duplicate and missing', async () => {
   const { auth } = await makeAdmin();
   const as = (req) => req.set('Authorization', auth);
   const email = `c-${unique()}@test.com`;
-  const created = await as(request(app).post('/users')).send({ email, name: 'Crud', bio: 'hi' });
+  const created = await as(request(app).post('/users')).send({
+    email,
+    name: 'Crud',
+    password: 'password123',
+    bio: 'hi',
+  });
   assert.strictEqual(created.status, 201);
   assert.strictEqual(created.body.profile.bio, 'hi');
   const { id } = created.body;
@@ -59,7 +70,11 @@ test('user CRUD: create, read, update, delete, duplicate and missing', async () 
   assert.strictEqual((await as(request(app).get(`/users/${id}`))).status, 200);
   const updated = await as(request(app).patch(`/users/${id}`)).send({ name: 'Renamed' });
   assert.strictEqual(updated.body.name, 'Renamed');
-  const dup = await as(request(app).post('/users')).send({ email, name: 'Dup' });
+  const dup = await as(request(app).post('/users')).send({
+    email,
+    name: 'Dup',
+    password: 'password123',
+  });
   assert.strictEqual(dup.status, 409);
   assert.strictEqual((await as(request(app).delete(`/users/${id}`))).status, 204);
   assert.strictEqual((await as(request(app).get(`/users/${id}`))).status, 404);
@@ -71,6 +86,54 @@ test('user CRUD: create, read, update, delete, duplicate and missing', async () 
   await prisma.notification.create({ data: { userId: user.id, message: 'bye' } });
   assert.strictEqual((await as(request(app).delete(`/users/${user.id}`))).status, 204);
   assert.strictEqual(await prisma.notification.count({ where: { userId: user.id } }), 0);
+});
+
+test('POST /users: admin sets a hashed password, role is an enum, user:created is emitted', async () => {
+  const admin = await makeAdmin();
+  const { auth: userAuth } = await makeUser();
+  const email = `p-${unique()}@test.com`;
+  const body = { email, name: 'With password', password: 'password123' };
+  const post = (who, extra = {}) => {
+    const req = request(app).post('/users');
+    if (who) req.set('Authorization', who);
+    return req.send({ ...body, ...extra });
+  };
+
+  // Guests and regular users cannot create users
+  assert.strictEqual((await post()).status, 401);
+  assert.strictEqual((await post(userAuth)).status, 403);
+  assert.strictEqual(await prisma.user.count({ where: { email } }), 0);
+
+  // Missing or short password, unknown role: 400, nothing created
+  assert.strictEqual((await post(admin.auth, { password: undefined })).status, 400);
+  const short = await post(admin.auth, { password: '1234567' });
+  assert.strictEqual(short.status, 400);
+  assert.strictEqual(short.body.error, 'Validation failed');
+  assert.strictEqual((await post(admin.auth, { role: 'superuser' })).status, 400);
+  assert.strictEqual(await prisma.user.count({ where: { email } }), 0);
+
+  let event;
+  const listener = (e) => e.model === 'user' && e.data.email === email && (event = e);
+  eventBus.on('entityChanged', listener);
+  const created = await post(admin.auth);
+  eventBus.off('entityChanged', listener);
+  assert.strictEqual(created.status, 201);
+  assert.strictEqual(created.body.password, undefined);
+  assert.strictEqual(created.body.role, 'user');
+  assert.strictEqual(event.action, 'created');
+  assert.strictEqual(event.by, admin.user.id);
+  assert.strictEqual(event.data.password, undefined);
+
+  // Stored hashed, and the new user can log in with it
+  const stored = await prisma.user.findUnique({ where: { email }, omit: { password: false } });
+  assert.notStrictEqual(stored.password, 'password123');
+  const login = await request(app).post('/auth/login').send({ email, password: 'password123' });
+  assert.strictEqual(login.status, 200);
+
+  const patch = (data) =>
+    request(app).patch(`/users/${created.body.id}`).set('Authorization', admin.auth).send(data);
+  assert.strictEqual((await patch({ role: 'superuser' })).status, 400);
+  assert.strictEqual((await patch({ role: 'admin' })).body.role, 'admin');
 });
 
 const register = (overrides = {}) =>
@@ -725,6 +788,45 @@ test('resource list cache: hit, invalidation, key from known params, scoped list
   const bookings = await request(app).get('/bookings').set('Authorization', auth);
   assert.strictEqual(bookings.status, 200);
   assert.strictEqual(bookings.headers['x-cache'], undefined);
+});
+
+test('PATCH /resources categories: set replaces them, cached lists follow, bad ids are 400', async () => {
+  const { auth } = await makeAdmin();
+  const as = (req) => req.set('Authorization', auth);
+  const name = `set-${unique()}`;
+  const [a, b] = await Promise.all(
+    ['a', 'b'].map((x) => prisma.category.create({ data: { name: `${name}-${x}` } })),
+  );
+  const created = await as(request(app).post('/resources')).send({
+    name,
+    categories: { connect: [{ id: a.id }, { id: b.id }] },
+  });
+  const url = `/resources/${created.body.id}`;
+  const patch = (categories) => as(request(app).patch(url)).send({ categories });
+  const listed = async () => (await request(app).get(`/resources?q=${name}`)).body.data[0];
+  const ids = (r) => r.categories.map((c) => c.id).sort();
+  assert.deepStrictEqual(ids(await listed()), [a.id, b.id].sort());
+
+  const one = await patch({ set: [{ id: b.id }] });
+  assert.strictEqual(one.status, 200);
+  assert.deepStrictEqual(ids(one.body), [b.id]);
+  assert.deepStrictEqual(ids(await listed()), [b.id]);
+
+  // set: [] removes all categories; the cached list must not keep the old ones
+  const none = await patch({ set: [] });
+  assert.strictEqual(none.status, 200);
+  assert.deepStrictEqual(none.body.categories, []);
+  assert.deepStrictEqual((await listed()).categories, []);
+
+  // Unknown category: Prisma's P2025 maps to 404 Not found, nothing changes
+  const unknown = await patch({ set: [{ id: '00000000-0000-4000-8000-000000000000' }] });
+  assert.strictEqual(unknown.status, 404);
+  assert.deepStrictEqual(unknown.body, { error: 'Not found' });
+  const bad = await patch({ set: [{ id: 'not-a-uuid' }] });
+  assert.strictEqual(bad.status, 400);
+  assert.strictEqual(bad.body.error, 'Validation failed');
+  assert.strictEqual((await patch({})).status, 400);
+  assert.deepStrictEqual((await listed()).categories, []);
 });
 
 test('resource list falls back to the DB when redis fails', async (t) => {

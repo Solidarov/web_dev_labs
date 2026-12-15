@@ -8,10 +8,11 @@ const isAdmin = (req) => req.user.role === 'admin';
 const scope = (req) => (isAdmin(req) ? {} : { userId: req.user.id });
 
 // userId filter is AND-ed with the scope, so non-admins still only see their own bookings
-// The resource name is loaded in the same request (one extra query per page, not per row)
+// Resource and user names are loaded in the same request (one extra query each per page, not per row)
+// The user name reaches only the owner and admins: lists and gets are scoped, sockets use owner rooms
 const controller = crud(
   'booking',
-  { resource: { select: { id: true, name: true } } },
+  { resource: { select: { id: true, name: true } }, user: { select: { id: true, name: true } } },
   {
     scope,
     sort: ['startTime', 'endTime'],

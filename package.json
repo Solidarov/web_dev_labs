@@ -14,6 +14,7 @@
     "posttest": "docker compose stop test_db test_redis",
     "db:stop": "docker compose stop",
     "make-admin": "node scripts/makeAdmin.js",
+    "db:seed": "node scripts/seed.js",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check ."

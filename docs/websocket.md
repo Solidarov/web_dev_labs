@@ -53,7 +53,7 @@ socket.emit('room:join', `resource:${resourceId}`, (res) => console.log(res)); /
 
 | Подія | Хто отримує | `data` |
 | --- | --- | --- |
-| `booking:created` / `updated` / `deleted` | власник (`user:<id>`) і `admins` | повне бронювання |
+| `booking:created` / `updated` / `deleted` | власник (`user:<id>`) і `admins` | повне бронювання з `resource: { id, name }` і `user: { id, name }` |
 | те саме | `resource:<uuid>` | лише `{ id, resourceId, startTime, endTime }` |
 | `resource:created` / `updated` / `deleted` | `all` | ресурс |
 | `category:created` / `updated` / `deleted` | `all` | категорія |
