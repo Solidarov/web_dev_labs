@@ -1,4 +1,4 @@
 User-agent: *
 Allow: /
 
-Sitemap: https://booking-client.vercel.app/sitemap.xml
+Sitemap: https://web-dev-labs-six.vercel.app/sitemap.xml
