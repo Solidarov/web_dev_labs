@@ -1,10 +1,16 @@
-// Demo data for the local dev DB: npm run db:seed
+// Demo data: npm run db:seed (local DB), or with DATABASE_URL and SEED_PASSWORD set (remote DB)
 require('dotenv/config');
 
-// Demo accounts have a known password, so never write them to a remote DB
+// The default password is public, so a remote DB needs its own strong one
 const { hostname } = new URL(process.env.DATABASE_URL);
-if (!['localhost', '127.0.0.1'].includes(hostname)) {
-  console.error(`Refusing to seed ${hostname}: DATABASE_URL must point at localhost`);
+const isLocal = ['localhost', '127.0.0.1'].includes(hostname);
+const seedPassword = process.env.SEED_PASSWORD;
+if (seedPassword !== undefined && seedPassword.length < 12) {
+  console.error('SEED_PASSWORD must be at least 12 characters');
+  process.exit(1);
+}
+if (!isLocal && !seedPassword) {
+  console.error(`Refusing to seed ${hostname}: set SEED_PASSWORD to seed a remote DB`);
   process.exit(1);
 }
 
@@ -85,7 +91,7 @@ const bookingsFor = (userId, offset, resourceIds) =>
   });
 
 const seed = async () => {
-  const password = await hashPassword('password123');
+  const password = await hashPassword(seedPassword ?? 'password123');
   const saved = [];
   for (const user of users)
     saved.push(
@@ -95,7 +101,8 @@ const seed = async () => {
         create: { ...user, password },
       }),
     );
-  console.log(`Users: ${users.map((u) => u.email).join(', ')} (password: password123)`);
+  const shown = seedPassword ? 'SEED_PASSWORD' : 'password123';
+  console.log(`Users: ${users.map((u) => u.email).join(', ')} (password: ${shown})`);
 
   for (const user of saved) {
     if (await prisma.notification.count({ where: { userId: user.id } })) {

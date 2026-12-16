@@ -31,10 +31,16 @@ npm run dev    # http://localhost:5173 (the port the API allows in CORS_ORIGIN)
 
 ### Test accounts
 
-`npm run db:seed` in the project root fills a local database with demo data (it refuses a remote one). All accounts use the password `password123`:
+`npm run db:seed` in the project root fills a local database with demo data. All accounts use the password `password123`:
 
 - `admin@example.com` (admin)
 - `user@example.com`, `user2@example.com` (user)
+
+A remote database is seeded only with your own password (at least 12 characters), which all three accounts get, and existing ones are reset to:
+
+```bash
+DATABASE_URL='<connection string>' SEED_PASSWORD='<strong password>' npm run db:seed
+```
 
 Without the seed: register, run `npm run make-admin -- <email>` in the project root, log in again.
 
